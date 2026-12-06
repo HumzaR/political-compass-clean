@@ -5,6 +5,7 @@ import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import {
   BarChart3,
+  Bot,
   ChevronDown,
   Eye,
   Globe,
@@ -17,6 +18,7 @@ import {
   Radio,
   Swords,
   Type,
+  UserRound,
 } from "lucide-react";
 import {
   DEFAULT_TURN_SECONDS,
@@ -291,6 +293,7 @@ export default function DebatesIndexPage() {
   const [domain, setDomain] = useState("politics");
   const [turnSeconds, setTurnSeconds] = useState(DEFAULT_TURN_SECONDS);
   const [visibility, setVisibility] = useState("public");
+  const [opponent, setOpponent] = useState("human");
   const [rounds, setRounds] = useState(1);
   const [roundSubtopics, setRoundSubtopics] = useState([]);
   const [creating, setCreating] = useState(false);
@@ -418,20 +421,24 @@ export default function DebatesIndexPage() {
         ...(await getAuthHeaders()),
       };
 
+      const isPractice = opponent === "ai";
+      const mode = isPractice ? "message" : debateMode;
+
       const res = await fetch("/api/debates", {
         method: "POST",
         headers,
         body: JSON.stringify({
           title: cleanTitle,
           motionText: cleanTitle,
-          debateMode,
+          debateMode: mode,
           format,
           durationMinutes: format === "custom" ? durationMinutes : null,
           domain,
           rounds: roundCount,
           roundSubtopics: cleanedSubtopics,
-          turnSeconds: debateMode === "message" ? turnSeconds : null,
-          visibility,
+          turnSeconds: mode === "message" ? turnSeconds : null,
+          visibility: isPractice ? "private" : visibility,
+          practice: isPractice,
         }),
       });
 
@@ -443,7 +450,9 @@ export default function DebatesIndexPage() {
 
       if (!debateId) throw new Error("Debate created but missing debate id");
 
-      router.push(`/debates/${debateId}/invite`);
+      router.push(
+        isPractice ? `/debates/${debateId}` : `/debates/${debateId}/invite`
+      );
     } catch (e) {
       setError(e.message || "Failed to create debate");
     } finally {
@@ -539,11 +548,45 @@ export default function DebatesIndexPage() {
             </div>
 
             <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Opponent" className="sm:col-span-2">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                  <SegmentButton
+                    active={opponent === "human"}
+                    onClick={() => setOpponent("human")}
+                  >
+                    <UserRound className="h-3.5 w-3.5" />
+                    A person
+                  </SegmentButton>
+
+                  <SegmentButton
+                    active={opponent === "ai"}
+                    onClick={() => {
+                      setOpponent("ai");
+                      setDebateMode("message");
+                    }}
+                  >
+                    <Bot className="h-3.5 w-3.5" />
+                    Practice vs AI
+                  </SegmentButton>
+                </div>
+
+                {opponent === "ai" ? (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    The AI argues the other side from the opposite corner of
+                    the compass. Practice debates are private, text only, and
+                    don&apos;t affect your ranking.
+                  </p>
+                ) : null}
+              </Field>
+
               <Field label="Format">
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
                   <SegmentButton
                     active={debateMode === "video_voice"}
-                    onClick={() => setDebateMode("video_voice")}
+                    onClick={() => {
+                      setDebateMode("video_voice");
+                      setOpponent("human");
+                    }}
                   >
                     <Mic className="h-3.5 w-3.5" />
                     Voice
@@ -656,6 +699,7 @@ export default function DebatesIndexPage() {
                 </div>
               </Field>
 
+              {opponent === "ai" ? null : (
               <Field label="Audience" className="sm:col-span-2">
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
                   <SegmentButton
@@ -681,6 +725,7 @@ export default function DebatesIndexPage() {
                     : "Invite-only. Not listed and no spectators."}
                 </p>
               </Field>
+              )}
 
               <Field label="Status">
                 <div className="flex h-[46px] items-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 text-xs text-foreground">
@@ -741,7 +786,11 @@ export default function DebatesIndexPage() {
                 className="focus-ring group inline-flex items-center gap-2 rounded-full bg-slate-950 px-6 py-3 text-sm font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-primary hover:shadow-[0_18px_40px_-12px_var(--primary)] disabled:opacity-50"
                 type="submit"
               >
-                {creating ? "Creating..." : "Create debate"}
+                {creating
+                  ? "Creating..."
+                  : opponent === "ai"
+                    ? "Start practice"
+                    : "Create debate"}
                 <span className="transition-transform group-hover:translate-x-0.5">
                   →
                 </span>

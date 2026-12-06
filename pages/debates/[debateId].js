@@ -13,6 +13,7 @@ import {
   where,
 } from "firebase/firestore";
 import { resolveTurn } from "@/lib/debates/turns";
+import { AI_SEAT, isPracticeDebate } from "@/lib/debates/practice";
 import {
   ArrowLeft,
   Check,
@@ -654,6 +655,7 @@ function MessageDebatePanel({
   endingDebate,
   onEndDebate,
   onSendMessage,
+  aiThinking = false,
 }) {
   const [message, setMessage] = useState("");
   const [sendError, setSendError] = useState("");
@@ -714,7 +716,7 @@ function MessageDebatePanel({
           <div>
             <div className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">
               <MessageSquare className="h-3.5 w-3.5" />
-              Text Debate
+              {isPracticeDebate(debate) ? "Practice vs AI" : "Text Debate"}
             </div>
 
             <h2 className="mt-1 font-display text-2xl font-bold">
@@ -761,7 +763,11 @@ function MessageDebatePanel({
         <div className="border-b border-hairline px-4 py-3 lg:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm font-semibold">
-              {isMyTurn && mySeat ? "Your turn" : `${turnName}'s turn`}
+              {isMyTurn && mySeat
+                ? "Your turn"
+                : aiThinking
+                  ? `${turnName} is writing a reply...`
+                  : `${turnName}'s turn`}
               <span className="ml-2 font-medium text-muted-foreground">
                 {turnTotalSeconds}s per turn
               </span>
@@ -828,7 +834,9 @@ function MessageDebatePanel({
               <div className="font-display text-lg font-bold">No messages yet</div>
 
               <p className="mt-1 text-sm font-medium text-muted-foreground">
-                Start the debate, then both participants can send messages.
+                {isPracticeDebate(debate)
+                  ? "Start the debate and make your opening argument. The AI replies after each of your turns."
+                  : "Start the debate, then both participants can send messages."}
               </p>
             </div>
           </div>
@@ -898,6 +906,9 @@ export default function DebateWorkspacePage() {
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [timerReady, setTimerReady] = useState(false);
   const [liveSync, setLiveSync] = useState("pending");
+  const [aiThinking, setAiThinking] = useState(false);
+  const [practiceClockMs, setPracticeClockMs] = useState(() => Date.now());
+  const aiTurnAttemptsRef = useRef({ turnStartedAtMs: null, attempts: 0 });
 
   const autoFinishStartedRef = useRef(false);
 
@@ -913,6 +924,7 @@ export default function DebateWorkspacePage() {
   const debateMode = debate?.debateMode || "video_voice";
   const isMessageDebate = debateMode === "message";
   const isVideoVoiceDebate = debateMode !== "message";
+  const isPractice = isPracticeDebate(debate);
 
   const participants = debate?.participants || [];
   const hasTwoParticipants = participants.length >= 2;
@@ -1302,6 +1314,71 @@ export default function DebateWorkspacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debate?.status, debateId, isMessageDebate, liveSync]);
 
+  // Practice debates: when the turn passes to the AI (after a message, or when
+  // the user's time runs out), ask the server for the AI's reply. The server
+  // makes sure only one request per turn reaches OpenAI.
+  const practiceLiveOwner =
+    isPractice && isOwner && debate?.status === "live" && !!debate?.turn;
+
+  useEffect(() => {
+    if (!practiceLiveOwner) return;
+    const id = setInterval(() => setPracticeClockMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [practiceLiveOwner]);
+
+  const practiceTurn = practiceLiveOwner
+    ? resolveTurn(debate?.turn, debate?.turnSeconds, practiceClockMs)
+    : null;
+  const aiTurnStartedAtMs =
+    practiceTurn?.seat === AI_SEAT ? practiceTurn.startedAtMs : null;
+
+  useEffect(() => {
+    if (!aiTurnStartedAtMs || !debateId) return;
+
+    const tracker = aiTurnAttemptsRef.current;
+    if (tracker.turnStartedAtMs !== aiTurnStartedAtMs) {
+      tracker.turnStartedAtMs = aiTurnStartedAtMs;
+      tracker.attempts = 0;
+    }
+    // One try per AI turn, plus one retry if it failed.
+    if (aiThinking || tracker.attempts >= 2) return;
+    tracker.attempts += 1;
+
+    let cancelled = false;
+    const delayMs = tracker.attempts === 1 ? 0 : 3000;
+
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      setAiThinking(true);
+      try {
+        const res = await fetch(`/api/debates/${debateId}/ai-turn`, {
+          method: "POST",
+          headers: await getAuthHeaders(),
+        });
+        const body = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          throw new Error(body?.error || "The AI opponent couldn't reply.");
+        }
+
+        if (body?.segment) tracker.attempts = 2;
+        if (body?.skipped && body.reason !== "in_progress") tracker.attempts = 2;
+      } catch (e) {
+        setError(e.message || "The AI opponent couldn't reply.");
+      } finally {
+        setAiThinking(false);
+        loadWorkspace({ silent: true });
+      }
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiTurnStartedAtMs, debateId, aiThinking]);
+
   async function callApi(path, method = "POST", body) {
     setBusy(true);
     setError("");
@@ -1574,6 +1651,11 @@ export default function DebateWorkspacePage() {
                 </p>
               </div>
 
+              {isPractice ? (
+                <span className="inline-flex items-center gap-2 rounded-full bg-muted px-4 py-2 text-sm font-semibold text-muted-foreground">
+                  Private practice · unranked
+                </span>
+              ) : (
               <button
                 disabled={busy}
                 onClick={copyInviteLink}
@@ -1582,6 +1664,7 @@ export default function DebateWorkspacePage() {
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy invite"}
               </button>
+              )}
 
               {debate?.visibility === "public" ? (
                 <Link
@@ -1662,12 +1745,13 @@ export default function DebateWorkspacePage() {
                       </div>
 
                       <h2 className="mt-1 font-display text-2xl font-bold">
-                        Opponent joined
+                        {isPractice ? "Your AI opponent is ready" : "Opponent joined"}
                       </h2>
 
                       <p className="mt-1 text-sm font-medium text-muted-foreground">
-                        Both participants are now in the debate. The host can
-                        start the session.
+                        {isPractice
+                          ? "You argue first. The AI takes the other side and replies after each of your turns."
+                          : "Both participants are now in the debate. The host can start the session."}
                       </p>
                     </div>
 
@@ -1728,6 +1812,7 @@ export default function DebateWorkspacePage() {
                     endingDebate={busy}
                     onEndDebate={onEnd}
                     onSendMessage={sendMessageDebateMessage}
+                    aiThinking={aiThinking}
                   />
                 </div>
               ) : null}
@@ -1927,6 +2012,7 @@ export default function DebateWorkspacePage() {
             </div>
           </div>
 
+          {isPractice ? null : (
           <button
             disabled={busy}
             onClick={copyInviteLink}
@@ -1935,6 +2021,7 @@ export default function DebateWorkspacePage() {
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             {copied ? "Copied" : "Copy invite"}
           </button>
+          )}
         </aside>
       </div>
     </div>
