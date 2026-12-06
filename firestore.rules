@@ -101,6 +101,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Server-only debate data (votes, spectators, ratings): no browser access.
+    match /debate_votes/{id} {
+      allow read, write: if false;
+    }
+
+    match /debate_spectators/{id} {
+      allow read, write: if false;
+    }
+
+    match /debate_ratings/{id} {
+      allow read, write: if false;
+    }
+
     // ----- DEFAULT DENY -----
     match /{document=**} {
       allow read, write: if false;
