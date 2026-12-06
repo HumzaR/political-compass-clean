@@ -5,6 +5,7 @@ import {
   requireActor,
 } from "@/lib/debates/http";
 import {
+  addMessageTurn,
   addTranscriptSegments,
   getDebate,
   listTranscriptSegments,
@@ -48,8 +49,6 @@ export default async function handler(req, res) {
       return badRequest(res, "segments[] is required");
     }
 
-    let normalizedSegments = segments;
-
     if (source === "message") {
       if (!actorParticipant?.seat) {
         return res.status(403).json({
@@ -63,18 +62,28 @@ export default async function handler(req, res) {
         });
       }
 
-      normalizedSegments = segments.map((segment) => ({
-        ...segment,
-        speakerUserId: actorParticipant.seat,
-        confidence: 1,
-      }));
-    } else if (!isOwner) {
+      if (segments.length !== 1) {
+        return badRequest(res, "Send one message per turn");
+      }
+
+      const text = String(segments[0]?.text || "").trim().slice(0, 4000);
+
+      if (!text) {
+        return badRequest(res, "Message text is required");
+      }
+
+      const saved = await addMessageTurn(debateId, actorParticipant.seat, text);
+
+      return res.status(202).json({ accepted: 1, segments: [saved] });
+    }
+
+    if (!isOwner) {
       return res.status(403).json({
         error: "Only the debate owner can save non-message transcript segments.",
       });
     }
 
-    const savedSegments = await addTranscriptSegments(debateId, normalizedSegments);
+    const savedSegments = await addTranscriptSegments(debateId, segments);
 
     return res.status(202).json({
       accepted: savedSegments.length,

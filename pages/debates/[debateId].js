@@ -2,8 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
+import {
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  where,
+} from "firebase/firestore";
+import { resolveTurn } from "@/lib/debates/turns";
 import {
   ArrowLeft,
   Check,
@@ -641,11 +650,37 @@ function MessageDebatePanel({
   busy,
   isParticipant,
   isOwner,
+  mySeat,
   endingDebate,
   onEndDebate,
   onSendMessage,
 }) {
   const [message, setMessage] = useState("");
+  const [sendError, setSendError] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const isLive = debate?.status === "live";
+
+  useEffect(() => {
+    if (!isLive || !debate?.turn) {
+      return;
+    }
+
+    const id = setInterval(() => setNowMs(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [isLive, debate?.turn]);
+
+  const turn = isLive
+    ? resolveTurn(debate?.turn, debate?.turnSeconds, nowMs)
+    : null;
+  const turnName =
+    turn?.seat === "speakerA" ? speakerAName : turn ? speakerBName : "";
+  const isMyTurn = !turn || (!!mySeat && turn.seat === mySeat);
+  const turnTotalSeconds = Number(debate?.turnSeconds || 0);
+  const turnProgress =
+    turn && turnTotalSeconds
+      ? Math.max(0, Math.min(1, turn.remainingSeconds / turnTotalSeconds))
+      : 0;
 
   const sortedSegments = useMemo(() => {
     return [...(transcriptSegments || [])].sort(
@@ -662,8 +697,14 @@ function MessageDebatePanel({
       return;
     }
 
-    await onSendMessage(text);
-    setMessage("");
+    setSendError("");
+
+    try {
+      await onSendMessage(text);
+      setMessage("");
+    } catch (err) {
+      setSendError(err?.message || "Could not send your message.");
+    }
   }
 
   return (
@@ -715,6 +756,36 @@ function MessageDebatePanel({
           </div>
         </div>
       </div>
+
+      {turn ? (
+        <div className="border-b border-hairline px-4 py-3 lg:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm font-semibold">
+              {isMyTurn && mySeat ? "Your turn" : `${turnName}'s turn`}
+              <span className="ml-2 font-medium text-muted-foreground">
+                {turnTotalSeconds}s per turn
+              </span>
+            </div>
+
+            <div
+              className={`font-mono text-lg font-semibold ${
+                turn.remainingSeconds <= 10 ? "text-red-600" : ""
+              }`}
+            >
+              {formatTimer(turn.remainingSeconds)}
+            </div>
+          </div>
+
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${
+                turn.remainingSeconds <= 10 ? "bg-red-600" : "bg-primary"
+              }`}
+              style={{ width: `${turnProgress * 100}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
 
       <div className="max-h-[520px] min-h-[360px] space-y-3 overflow-y-auto bg-surface-2 p-4">
         {sortedSegments.length ? (
@@ -774,24 +845,35 @@ function MessageDebatePanel({
             Only the two debate participants can send messages.
           </div>
         ) : (
+          <>
+          {sendError ? (
+            <div className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">
+              {sendError}
+            </div>
+          ) : null}
           <div className="flex gap-3">
             <textarea
               className="focus-ring min-h-[56px] flex-1 resize-none rounded-xl border border-hairline bg-surface-2 p-3 text-sm"
-              placeholder="Write your argument..."
+              placeholder={
+                isMyTurn
+                  ? "Write your argument..."
+                  : `Waiting for ${turnName}. You can draft your reply here.`
+              }
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              disabled={busy}
+              maxLength={4000}
             />
 
             <button
               type="submit"
-              disabled={busy || !message.trim()}
+              disabled={busy || !isMyTurn || !message.trim()}
               className="focus-ring inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition hover:-translate-y-0.5 disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
               Send
             </button>
           </div>
+          </>
         )}
       </form>
     </div>
@@ -815,6 +897,7 @@ export default function DebateWorkspacePage() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [timerReady, setTimerReady] = useState(false);
+  const [liveSync, setLiveSync] = useState("pending");
 
   const autoFinishStartedRef = useRef(false);
 
@@ -842,6 +925,10 @@ export default function DebateWorkspacePage() {
   const isParticipant =
     workspace?.meta?.isParticipant ||
     participants.some((participant) => participant.userUid === user?.uid);
+
+  const mySeat =
+    participants.find((participant) => participant.userUid === user?.uid)
+      ?.seat || null;
 
   const isWaitingForOpponent =
     debate?.status === "scheduled" && !hasTwoParticipants;
@@ -1098,6 +1185,103 @@ export default function DebateWorkspacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, debateId]);
 
+  // Text debates follow Firestore live. If the listeners can't attach (for
+  // example the security rules don't allow it yet), fall back to polling.
+  useEffect(() => {
+    if (!user || !debateId || !isMessageDebate) {
+      return;
+    }
+
+    let cancelled = false;
+    let refreshTimer = null;
+    const unsubscribers = [];
+
+    function scheduleRefresh() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (!cancelled) loadWorkspace({ silent: true });
+      }, 150);
+    }
+
+    function stopAll() {
+      clearTimeout(refreshTimer);
+      unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
+    }
+
+    function onListenError(err) {
+      if (cancelled) return;
+      console.warn("[debates] Live updates unavailable, polling instead:", err);
+      stopAll();
+      setLiveSync("polling");
+    }
+
+    function watch(ref, onChange) {
+      let first = true;
+
+      unsubscribers.push(
+        onSnapshot(
+          ref,
+          (snap) => {
+            if (cancelled) return;
+            setLiveSync("live");
+            onChange(snap, first);
+            first = false;
+          },
+          onListenError
+        )
+      );
+    }
+
+    watch(doc(db, "debates", debateId), (snap, first) => {
+      if (!snap.exists()) return;
+
+      const data = snap.data();
+
+      setWorkspace((prev) =>
+        prev?.debate ? { ...prev, debate: { ...prev.debate, ...data } } : prev
+      );
+
+      if (!first) scheduleRefresh();
+    });
+
+    watch(
+      query(
+        collection(db, "debate_transcript_segments"),
+        where("debateId", "==", debateId)
+      ),
+      (snap) => {
+        const segments = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => Number(a.startMs || 0) - Number(b.startMs || 0));
+
+        setWorkspace((prev) =>
+          prev ? { ...prev, transcriptSegments: segments } : prev
+        );
+      }
+    );
+
+    watch(
+      query(
+        collection(db, "debate_participants"),
+        where("debateId", "==", debateId)
+      ),
+      (snap, first) => {
+        if (!first) scheduleRefresh();
+      }
+    );
+
+    watch(doc(db, "debate_final_scores", debateId), (snap, first) => {
+      if (!first) scheduleRefresh();
+    });
+
+    return () => {
+      cancelled = true;
+      stopAll();
+    };
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, debateId, isMessageDebate]);
+
   useEffect(() => {
     const status = debate?.status;
 
@@ -1105,14 +1289,18 @@ export default function DebateWorkspacePage() {
       return;
     }
 
+    // While live listeners run, a slow refresh still picks up round scores,
+    // which have no listener of their own.
+    const listening = isMessageDebate && liveSync === "live";
+
     const id = setInterval(() => {
       loadWorkspace({ silent: true });
-    }, 5000);
+    }, listening ? 30000 : 5000);
 
     return () => clearInterval(id);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debate?.status, debateId]);
+  }, [debate?.status, debateId, isMessageDebate, liveSync]);
 
   async function callApi(path, method = "POST", body) {
     setBusy(true);
@@ -1536,6 +1724,7 @@ export default function DebateWorkspacePage() {
                     busy={busy}
                     isParticipant={isParticipant}
                     isOwner={isOwner}
+                    mySeat={mySeat}
                     endingDebate={busy}
                     onEndDebate={onEnd}
                     onSendMessage={sendMessageDebateMessage}

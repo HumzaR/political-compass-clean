@@ -1,0 +1,122 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ----- ANSWERS (public read for feed) -----
+    match /answers/{userId} {
+      allow read: if true;  // public read
+      allow create, update, delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ----- PROFILES (public read) -----
+    match /profiles/{userId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update, delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ----- RESULTS (public read) -----
+    match /results/{resultId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
+    // ----- HOT TOPICS (admin only write) -----
+    match /hotTopics/{topicId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // ----- HOT TOPIC RESPONSES (public read) -----
+    match /hotTopicResponses/{respId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
+    // ----- FOLLOWS (deterministic IDs) -----
+    // Doc path must be: /follows/{followerUid_followeeUid}
+    // Body: { followerUid: string, followeeUid: string, createdAt: timestamp }
+    match /follows/{id} {
+      allow read: if true;
+
+      allow create: if request.auth != null
+                    && request.resource.data.followerUid == request.auth.uid
+                    && request.resource.data.followeeUid is string
+                    && request.resource.data.followerUid != request.resource.data.followeeUid
+                    && id == (request.resource.data.followerUid + "_" + request.resource.data.followeeUid)
+                    && exists(/databases/$(database)/documents/profiles/$(request.resource.data.followeeUid));
+
+      allow delete: if request.auth != null
+                    && resource.data.followerUid == request.auth.uid;
+
+      allow update: if false;
+    }
+
+    // ----- ADMINS (admin-only read/write) -----
+    // Managing membership via app/console; Cloud Functions sync custom claims from this.
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow create, delete: if request.auth != null && request.auth.token.admin == true;
+      allow update: if false; // use delete + create instead
+    }
+
+    // ----- DEBATES -----
+    // All debate writes go through the Next.js API (firebase-admin bypasses
+    // these rules), so browsers get read-only access, and only to debates
+    // they have joined. This is what the live listeners on the debate page use.
+    function isDebateMember(debateId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/debate_participants/$(debateId + "_" + request.auth.uid));
+    }
+
+    match /debates/{debateId} {
+      allow read: if isDebateMember(debateId);
+      allow write: if false;
+    }
+
+    match /debate_participants/{participantId} {
+      allow read: if isDebateMember(resource.data.debateId);
+      allow write: if false;
+    }
+
+    match /debate_transcript_segments/{segmentId} {
+      allow read: if isDebateMember(resource.data.debateId);
+      allow write: if false;
+    }
+
+    match /debate_rounds/{roundId} {
+      allow read: if isDebateMember(resource.data.debateId);
+      allow write: if false;
+    }
+
+    match /debate_round_scores/{scoreId} {
+      allow read: if isDebateMember(resource.data.debateId);
+      allow write: if false;
+    }
+
+    match /debate_final_scores/{debateId} {
+      allow read: if isDebateMember(debateId);
+      allow write: if false;
+    }
+
+    // Server-only debate data (votes, spectators, ratings): no browser access.
+    match /debate_votes/{id} {
+      allow read, write: if false;
+    }
+
+    match /debate_spectators/{id} {
+      allow read, write: if false;
+    }
+
+    match /debate_ratings/{id} {
+      allow read, write: if false;
+    }
+
+    // ----- DEFAULT DENY -----
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
