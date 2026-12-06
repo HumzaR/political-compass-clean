@@ -39,7 +39,12 @@ export default async function handler(req, res) {
     roundSubtopics = [],
     turnSeconds = null,
     visibility,
+    practice = false,
   } = req.body || {};
+
+  // Practice debates against the AI are always private text debates.
+  const isPractice = practice === true;
+  const cleanDebateMode = isPractice ? "message" : debateMode;
 
   const cleanTitle = String(title || "").trim();
   const cleanMotionText = String(motionText || title || "").trim();
@@ -50,7 +55,7 @@ export default async function handler(req, res) {
     return badRequest(res, "title and motionText are required");
   }
 
-  if (!DEBATE_MODES.has(debateMode)) {
+  if (!DEBATE_MODES.has(cleanDebateMode)) {
     return badRequest(res, "debateMode must be video_voice or message");
   }
 
@@ -66,7 +71,7 @@ export default async function handler(req, res) {
     return badRequest(res, "domain must be politics, sports, or general");
   }
 
-  const cleanVisibility = normaliseVisibility(visibility);
+  const cleanVisibility = isPractice ? "private" : normaliseVisibility(visibility);
 
   if (!cleanVisibility) {
     return badRequest(res, "visibility must be public or private");
@@ -96,15 +101,16 @@ export default async function handler(req, res) {
   const debate = await createDebate({
     title: cleanTitle,
     motionText: cleanMotionText,
-    debateMode,
+    debateMode: cleanDebateMode,
     format,
     durationMinutes: format === "custom" ? cleanDurationMinutes : null,
     domain,
     rounds: roundCount,
     roundSubtopics: cleanedRoundSubtopics,
     createdByUid: actorUid,
-    turnSeconds: debateMode === "message" ? turnSeconds : null,
+    turnSeconds: cleanDebateMode === "message" ? turnSeconds : null,
     visibility: cleanVisibility,
+    practice: isPractice,
   });
 
   return res.status(201).json({ debate });
