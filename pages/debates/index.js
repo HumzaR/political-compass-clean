@@ -289,6 +289,7 @@ export default function DebatesIndexPage() {
   const [format, setFormat] = useState("short");
   const [customDurationMinutes, setCustomDurationMinutes] = useState(10);
   const [domain, setDomain] = useState("politics");
+  const [turnSeconds, setTurnSeconds] = useState(DEFAULT_TURN_SECONDS);
   const [visibility, setVisibility] = useState("public");
   const [rounds, setRounds] = useState(1);
   const [roundSubtopics, setRoundSubtopics] = useState([]);
@@ -429,6 +430,7 @@ export default function DebatesIndexPage() {
           domain,
           rounds: roundCount,
           roundSubtopics: cleanedSubtopics,
+          turnSeconds: debateMode === "message" ? turnSeconds : null,
           visibility,
         }),
       });

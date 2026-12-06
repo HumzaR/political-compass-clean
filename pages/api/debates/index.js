@@ -37,6 +37,7 @@ export default async function handler(req, res) {
     domain = "politics",
     rounds = 1,
     roundSubtopics = [],
+    turnSeconds = null,
     visibility,
   } = req.body || {};
 
@@ -102,6 +103,7 @@ export default async function handler(req, res) {
     rounds: roundCount,
     roundSubtopics: cleanedRoundSubtopics,
     createdByUid: actorUid,
+    turnSeconds: debateMode === "message" ? turnSeconds : null,
     visibility: cleanVisibility,
   });
 
