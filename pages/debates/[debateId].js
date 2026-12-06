@@ -29,6 +29,7 @@ import {
   Users,
 } from "lucide-react";
 
+import ShareResultButton from "@/components/debates/ShareResultButton";
 import {
   CompassText,
   DOT_COLORS,
@@ -1581,6 +1582,15 @@ export default function DebateWorkspacePage() {
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy invite"}
               </button>
+
+              {debate?.visibility === "public" ? (
+                <Link
+                  href={`/debates/${debate.id}/watch`}
+                  className="focus-ring inline-flex items-center gap-2 rounded-full bg-muted px-4 py-2 text-sm font-semibold text-foreground transition-all hover:bg-slate-200"
+                >
+                  Spectator view
+                </Link>
+              ) : null}
             </div>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1773,7 +1783,17 @@ export default function DebateWorkspacePage() {
                         {resultSummary.body}
                       </p>
                     </div>
-                  ) : isOwner ? (
+                  ) : null}
+
+                  {resultSummary && isOwner && debate?.finalScore ? (
+                    <ShareResultButton
+                      debateId={debateId}
+                      title={debate.title}
+                      getAuthHeaders={getAuthHeaders}
+                    />
+                  ) : null}
+
+                  {!resultSummary && isOwner ? (
                     <div className="mt-4 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4">
                       <p className="text-sm font-medium text-muted-foreground">
                         No final score was found. You can retry transcript-based

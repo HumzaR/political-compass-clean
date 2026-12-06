@@ -30,8 +30,9 @@ export default function MyApp({ Component, pageProps }) {
     if (user && router.pathname === "/") router.replace("/feed");
   }, [user, router]);
 
-  // Avoid flicker during initial auth check
-  if (user === undefined) return null;
+  // Avoid flicker during initial auth check. Public pages (e.g. share cards)
+  // opt out so they render on the server for link-preview crawlers.
+  if (user === undefined && !Component.skipAuthGate) return null;
 
   const showSidebar = !!user;
 

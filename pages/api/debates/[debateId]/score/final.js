@@ -5,6 +5,16 @@ import {
   requireDebateOwner,
 } from "@/lib/debates/http";
 import { getDebate, listTranscriptSegments, setFinalScore } from "@/lib/debates/store";
+import { applyRatingsForDebate } from "@/lib/debates/socialStore";
+
+async function applyRatingsSafely(debateId) {
+  try {
+    return await applyRatingsForDebate(debateId);
+  } catch (error) {
+    console.error("[debates] Failed to apply ratings:", error);
+    return null;
+  }
+}
 
 const DIMENSIONS = [
   "argumentQuality",
@@ -499,6 +509,7 @@ export default async function handler(req, res) {
     };
 
     await setFinalScore(debateId, finalScore);
+    await applyRatingsSafely(debateId);
 
     return res.status(200).json({ finalScore });
   } catch (error) {
