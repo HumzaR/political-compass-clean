@@ -1,4 +1,5 @@
 import { allowMethods, badRequest, requireActor } from "@/lib/debates/http";
+import { normaliseVisibility } from "@/lib/debates/social";
 import { createDebate, listDebates } from "@/lib/debates/store";
 
 const FORMATS = new Set(["short", "medium", "long", "custom"]);
@@ -36,6 +37,7 @@ export default async function handler(req, res) {
     domain = "politics",
     rounds = 1,
     roundSubtopics = [],
+    visibility,
   } = req.body || {};
 
   const cleanTitle = String(title || "").trim();
@@ -61,6 +63,12 @@ export default async function handler(req, res) {
 
   if (!DOMAINS.has(domain)) {
     return badRequest(res, "domain must be politics, sports, or general");
+  }
+
+  const cleanVisibility = normaliseVisibility(visibility);
+
+  if (!cleanVisibility) {
+    return badRequest(res, "visibility must be public or private");
   }
 
   const cleanedRoundSubtopics =
@@ -94,6 +102,7 @@ export default async function handler(req, res) {
     rounds: roundCount,
     roundSubtopics: cleanedRoundSubtopics,
     createdByUid: actorUid,
+    visibility: cleanVisibility,
   });
 
   return res.status(201).json({ debate });

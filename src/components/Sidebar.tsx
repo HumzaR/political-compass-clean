@@ -8,8 +8,10 @@ import {
   Home,
   ListChecks,
   Flame,
+  Eye,
   Gavel,
   Settings,
+  Trophy,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -22,6 +24,8 @@ const NAV_ITEMS: NavItem[] = [
   { label: "My Answers",  href: "/my-answers", icon: ListChecks },
   { label: "Hot Topics",  href: "/hot-topics", icon: Flame },
   { label: "Debates",     href: "/debates",    icon: Gavel },
+  { label: "Watch",       href: "/debates/explore",  icon: Eye },
+  { label: "Rankings",    href: "/debates/rankings", icon: Trophy },
   { label: "Settings",    href: "/settings",   icon: Settings },
 ];
 
@@ -35,7 +39,15 @@ export default function Sidebar() {
 
       <nav className="px-2 pb-4 space-y-1">
         {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
-          const active = href === "/debates" ? pathname.startsWith("/debates") : pathname === href;
+          const active =
+            href === "/debates/explore"
+              ? pathname === href || pathname === "/debates/[debateId]/watch"
+              : href === "/debates"
+                ? pathname.startsWith("/debates") &&
+                  pathname !== "/debates/explore" &&
+                  pathname !== "/debates/rankings" &&
+                  pathname !== "/debates/[debateId]/watch"
+                : pathname === href;
           return (
             <Link
               key={href}
