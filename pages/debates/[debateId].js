@@ -29,6 +29,13 @@ import {
   Users,
 } from "lucide-react";
 
+import {
+  CompassText,
+  DOT_COLORS,
+  MiniCompass,
+} from "@/components/debates/CompassBadge";
+import { compassDistance, isValidCompass, matchLabel } from "@/lib/debates/compass";
+
 const CustomDailyCall = dynamic(
   () => import("@/components/debates/CustomDailyCall"),
   { ssr: false }
@@ -181,7 +188,7 @@ function MetricCard({ icon, label, value }) {
   );
 }
 
-function ParticipantCard({ label, participant, fallbackName }) {
+function ParticipantCard({ label, participant, fallbackName, dotColor }) {
   return (
     <div className="rounded-xl border border-hairline bg-surface-2 p-3">
       <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
@@ -200,6 +207,57 @@ function ParticipantCard({ label, participant, fallbackName }) {
 
           <div className="text-xs font-medium text-muted-foreground">
             {participant ? "Joined" : "Waiting"}
+          </div>
+        </div>
+      </div>
+
+      {participant ? (
+        <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: dotColor }}
+          />
+          <CompassText compass={participant.compass} showNumbers />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CompassMatchupCard({ speakerA, speakerB, speakerAName, speakerBName }) {
+  const a = speakerA?.compass;
+  const b = speakerB?.compass;
+  if (!isValidCompass(a) && !isValidCompass(b)) return null;
+
+  const distance = compassDistance(a, b);
+
+  return (
+    <div className="rounded-xl border border-hairline bg-surface-2 p-3">
+      <Label>Compass</Label>
+
+      <div className="mt-3 flex items-center gap-3">
+        <MiniCompass
+          size={96}
+          className="shrink-0 rounded"
+          points={[
+            { compass: a, label: speakerAName, color: DOT_COLORS[0] },
+            { compass: b, label: speakerBName, color: DOT_COLORS[1] },
+          ]}
+        />
+
+        <div className="min-w-0 text-xs font-medium text-muted-foreground">
+          {distance === null ? (
+            <span>Waiting for both debaters to have a compass position.</span>
+          ) : (
+            <>
+              <div className="text-sm font-bold text-foreground">
+                {matchLabel(a, b)}
+              </div>
+              <div className="mt-1">{distance.toFixed(1)} apart on the compass</div>
+            </>
+          )}
+          <div className="mt-2 text-[10px] uppercase tracking-[0.12em]">
+            Auth. top · Left to right
           </div>
         </div>
       </div>
@@ -1791,12 +1849,21 @@ export default function DebateWorkspacePage() {
               label="Speaker A"
               participant={speakerA}
               fallbackName="Debater A"
+              dotColor={DOT_COLORS[0]}
             />
 
             <ParticipantCard
               label="Speaker B"
               participant={speakerB}
               fallbackName="Debater B"
+              dotColor={DOT_COLORS[1]}
+            />
+
+            <CompassMatchupCard
+              speakerA={speakerA}
+              speakerB={speakerB}
+              speakerAName={speakerA?.displayName || "Debater A"}
+              speakerBName={speakerB?.displayName || "Debater B"}
             />
 
             <div className="rounded-xl border border-hairline bg-surface-2 p-3">
