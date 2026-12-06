@@ -6,6 +6,10 @@ import { onAuthStateChanged } from "firebase/auth";
 import {
   BarChart3,
   ChevronDown,
+  Eye,
+  Globe,
+  Lock,
+  Trophy,
   Mic,
   Minus,
   Play,
@@ -234,6 +238,7 @@ export default function DebatesIndexPage() {
   const [format, setFormat] = useState("short");
   const [customDurationMinutes, setCustomDurationMinutes] = useState(10);
   const [domain, setDomain] = useState("politics");
+  const [visibility, setVisibility] = useState("public");
   const [rounds, setRounds] = useState(1);
   const [roundSubtopics, setRoundSubtopics] = useState([]);
   const [creating, setCreating] = useState(false);
@@ -349,6 +354,7 @@ export default function DebatesIndexPage() {
           domain,
           rounds: roundCount,
           roundSubtopics: cleanedSubtopics,
+          visibility,
         }),
       });
 
@@ -408,9 +414,25 @@ export default function DebatesIndexPage() {
               </h1>
             </div>
 
-            <div className="hidden items-center gap-1.5 rounded-full bg-lime-200 px-3 py-1 text-[11px] font-semibold text-foreground md:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              {liveCount} live now
+            <div className="flex items-center gap-2">
+              <Link
+                href="/debates/explore"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-[11px] font-semibold text-foreground hover:bg-foreground hover:text-background"
+              >
+                <Eye className="h-3 w-3" />
+                Watch
+              </Link>
+              <Link
+                href="/debates/rankings"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-[11px] font-semibold text-foreground hover:bg-foreground hover:text-background"
+              >
+                <Trophy className="h-3 w-3" />
+                Rankings
+              </Link>
+              <div className="hidden items-center gap-1.5 rounded-full bg-lime-200 px-3 py-1 text-[11px] font-semibold text-foreground md:flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                {liveCount} live now
+              </div>
             </div>
           </header>
 
@@ -539,6 +561,32 @@ export default function DebatesIndexPage() {
                     <Plus className="h-4 w-4" />
                   </button>
                 </div>
+              </Field>
+
+              <Field label="Audience" className="sm:col-span-2">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                  <SegmentButton
+                    active={visibility === "public"}
+                    onClick={() => setVisibility("public")}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    Public
+                  </SegmentButton>
+
+                  <SegmentButton
+                    active={visibility === "private"}
+                    onClick={() => setVisibility("private")}
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    Private
+                  </SegmentButton>
+                </div>
+
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {visibility === "public"
+                    ? "Listed on Watch. Anyone can spectate, and signed-in viewers can vote."
+                    : "Invite-only. Not listed and no spectators."}
+                </p>
               </Field>
 
               <Field label="Status">

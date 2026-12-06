@@ -18,6 +18,7 @@ import {
 } from "firebase/firestore";
 import questions from "../../data/questions";
 import Modal from "../../components/Modal";
+import RatingBadge from "../../components/debates/RatingBadge";
 import QuadRadar from "../../components/QuadRadar";
 import AxisCard from "../../components/AxisCard";
 import CompassCanvas from "../../components/CompassCanvas";
@@ -333,6 +334,7 @@ function PublicProfileInner() {
 
       {/* Counts */}
       <div className="mt-3 flex gap-3">
+        <RatingBadge uid={profile?.id} />
         <button className="px-3 py-1.5 rounded border bg-white hover:bg-gray-50" onClick={openFollowers} title="View followers">
           <span className="font-semibold">{followersCount}</span> Followers
         </button>

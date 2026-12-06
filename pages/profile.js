@@ -8,6 +8,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
 import questions from "../data/questions";
 import Modal from "../components/Modal";
+import RatingBadge from "../components/debates/RatingBadge";
 import QuadRadar from "../components/QuadRadar";
 import AxisCard from "../components/AxisCard";
 import CompassCanvas from "../components/CompassCanvas";
@@ -188,6 +189,7 @@ function ProfileInner() {
           ← Back to Feed
         </Link>
         <div className="flex gap-3">
+          <RatingBadge uid={user.uid} />
           <button onClick={openFollowers} className="px-3 py-1.5 rounded border bg-white hover:bg-gray-50">
             <span className="font-semibold">{followersCount}</span> Followers
           </button>
