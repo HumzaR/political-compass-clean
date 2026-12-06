@@ -13,6 +13,10 @@ import {
   Radio,
   Type,
 } from "lucide-react";
+import {
+  DEFAULT_TURN_SECONDS,
+  TURN_SECONDS_OPTIONS,
+} from "@/lib/debates/turns";
 
 const LENGTH_OPTIONS = [
   {
@@ -234,6 +238,7 @@ export default function DebatesIndexPage() {
   const [format, setFormat] = useState("short");
   const [customDurationMinutes, setCustomDurationMinutes] = useState(10);
   const [domain, setDomain] = useState("politics");
+  const [turnSeconds, setTurnSeconds] = useState(DEFAULT_TURN_SECONDS);
   const [rounds, setRounds] = useState(1);
   const [roundSubtopics, setRoundSubtopics] = useState([]);
   const [creating, setCreating] = useState(false);
@@ -349,6 +354,7 @@ export default function DebatesIndexPage() {
           domain,
           rounds: roundCount,
           roundSubtopics: cleanedSubtopics,
+          turnSeconds: debateMode === "message" ? turnSeconds : null,
         }),
       });
 
@@ -477,6 +483,22 @@ export default function DebatesIndexPage() {
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 </div>
               </Field>
+
+              {debateMode === "message" ? (
+                <Field label="Time per turn" className="sm:col-span-2">
+                  <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted p-1">
+                    {TURN_SECONDS_OPTIONS.map((seconds) => (
+                      <SegmentButton
+                        key={seconds}
+                        active={turnSeconds === seconds}
+                        onClick={() => setTurnSeconds(seconds)}
+                      >
+                        {seconds < 120 ? `${seconds}s` : `${seconds / 60} min`}
+                      </SegmentButton>
+                    ))}
+                  </div>
+                </Field>
+              ) : null}
 
               <Field label="Length" className="sm:col-span-2">
                 <div className="grid grid-cols-4 gap-2">

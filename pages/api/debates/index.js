@@ -36,6 +36,7 @@ export default async function handler(req, res) {
     domain = "politics",
     rounds = 1,
     roundSubtopics = [],
+    turnSeconds = null,
   } = req.body || {};
 
   const cleanTitle = String(title || "").trim();
@@ -94,6 +95,7 @@ export default async function handler(req, res) {
     rounds: roundCount,
     roundSubtopics: cleanedRoundSubtopics,
     createdByUid: actorUid,
+    turnSeconds: debateMode === "message" ? turnSeconds : null,
   });
 
   return res.status(201).json({ debate });
