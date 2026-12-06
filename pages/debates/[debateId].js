@@ -20,6 +20,7 @@ import {
   Users,
 } from "lucide-react";
 
+import ShareResultButton from "@/components/debates/ShareResultButton";
 import {
   CompassText,
   DOT_COLORS,
@@ -1593,7 +1594,17 @@ export default function DebateWorkspacePage() {
                         {resultSummary.body}
                       </p>
                     </div>
-                  ) : isOwner ? (
+                  ) : null}
+
+                  {resultSummary && isOwner && debate?.finalScore ? (
+                    <ShareResultButton
+                      debateId={debateId}
+                      title={debate.title}
+                      getAuthHeaders={getAuthHeaders}
+                    />
+                  ) : null}
+
+                  {!resultSummary && isOwner ? (
                     <div className="mt-4 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4">
                       <p className="text-sm font-medium text-muted-foreground">
                         No final score was found. You can retry transcript-based
