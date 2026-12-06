@@ -11,8 +11,10 @@ import {
   Play,
   Plus,
   Radio,
+  Swords,
   Type,
 } from "lucide-react";
+import { CompassText, MiniCompass } from "@/components/debates/CompassBadge";
 
 const LENGTH_OPTIONS = [
   {
@@ -220,6 +222,51 @@ function DebateHistoryCard({ debate }) {
   );
 }
 
+function OpponentMatchCard({ match, myCompass }) {
+  const { debate, host } = match;
+
+  return (
+    <article className="rounded-xl border border-hairline bg-surface-2 p-3 transition-all hover:border-primary/40">
+      <div className="flex items-start gap-3">
+        <MiniCompass
+          size={48}
+          className="shrink-0 rounded"
+          points={[
+            { compass: myCompass, label: "You" },
+            { compass: host?.compass, label: host?.displayName || "Host" },
+          ]}
+        />
+
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-sm font-bold leading-tight">
+            {debate.title || "Untitled debate"}
+          </h3>
+          <div className="mt-1 truncate text-[11px] font-medium text-muted-foreground">
+            {host?.displayName || "Host"} ·{" "}
+            <CompassText compass={host?.compass} />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-1">
+        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+          {match.matchLabel}
+        </span>
+        <Tag>{getDebateModeLabel(debate.debateMode)}</Tag>
+        <Tag>{getLengthLabel(debate)}</Tag>
+      </div>
+
+      <Link
+        className="focus-ring mt-2.5 inline-flex w-full items-center justify-center gap-1 rounded-lg bg-slate-950 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-primary"
+        href={`/debates/${debate.id}/join`}
+      >
+        <Swords className="h-3 w-3" />
+        Take the other side
+      </Link>
+    </article>
+  );
+}
+
 export default function DebatesIndexPage() {
   const router = useRouter();
 
@@ -238,6 +285,9 @@ export default function DebatesIndexPage() {
   const [roundSubtopics, setRoundSubtopics] = useState([]);
   const [creating, setCreating] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [matches, setMatches] = useState([]);
+  const [myCompass, setMyCompass] = useState(null);
+  const [matchesLoading, setMatchesLoading] = useState(true);
 
   const roundCount = useMemo(() => normaliseRounds(rounds), [rounds]);
   const durationMinutes = useMemo(
@@ -283,9 +333,30 @@ export default function DebatesIndexPage() {
     }
   }
 
+  async function loadMatches() {
+    try {
+      setMatchesLoading(true);
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/debates/matches", { headers });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "Failed to load opponents");
+      setMatches(Array.isArray(body?.matches) ? body.matches : []);
+      setMyCompass(body?.myCompass || null);
+    } catch {
+      setMatches([]);
+    } finally {
+      setMatchesLoading(false);
+    }
+  }
+
   useEffect(() => {
-    if (user) loadDebates();
-    else if (user === null) setLoading(false);
+    if (user) {
+      loadDebates();
+      loadMatches();
+    } else if (user === null) {
+      setLoading(false);
+      setMatchesLoading(false);
+    }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
@@ -610,6 +681,50 @@ export default function DebatesIndexPage() {
         </main>
 
         <aside className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-4">
+          <section className="mb-5">
+            <div className="mb-1 flex items-end justify-between">
+              <h2 className="font-display text-xl font-bold tracking-tight">
+                Find an opponent
+              </h2>
+            </div>
+
+            <p className="mb-3 text-[11px] font-medium text-muted-foreground">
+              {myCompass ? (
+                <>
+                  You: <CompassText compass={myCompass} />. Open debates, most
+                  opposed first.
+                </>
+              ) : (
+                <>
+                  <Link href="/quiz" className="font-semibold text-primary hover:underline">
+                    Take the quiz
+                  </Link>{" "}
+                  to be matched with people who disagree with you.
+                </>
+              )}
+            </p>
+
+            {matchesLoading ? (
+              <div className="rounded-xl bg-surface-2 p-3 text-sm font-medium text-muted-foreground">
+                Looking for opponents...
+              </div>
+            ) : matches.length === 0 ? (
+              <div className="rounded-xl bg-surface-2 p-3 text-sm font-medium text-muted-foreground">
+                No open politics debates right now. Create one and someone can take the other side.
+              </div>
+            ) : (
+              <div className="flex max-h-[420px] flex-col gap-2.5 overflow-y-auto pr-1">
+                {matches.slice(0, 5).map((match) => (
+                  <OpponentMatchCard
+                    key={match.debate.id}
+                    match={match}
+                    myCompass={myCompass}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
           <div className="mb-3 flex items-end justify-between">
             <h2 className="font-display text-xl font-bold tracking-tight">
               History
