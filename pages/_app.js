@@ -42,7 +42,7 @@ export default function MyApp({ Component, pageProps }) {
         <div className="min-h-screen w-full flex">
           {showSidebar ? (
             <div className="hidden md:block">
-              <Sidebar />
+              <Sidebar accountLabel={user.email || user.displayName} />
             </div>
           ) : null}
           <main className="flex-1">
