@@ -52,7 +52,7 @@ if (!hasCompleteEnvConfig && process.env.NODE_ENV === "production" && !allowFall
 const baseConfig = hasCompleteEnvConfig ? envConfig : fallbackConfig;
 const firebaseConfig = {
   ...baseConfig,
-  authDomain: pickAuthDomain(typeof window === "undefined" ? undefined : window, baseConfig.authDomain),
+  authDomain: pickAuthDomain(typeof window === "undefined" ? undefined : window.location.host, baseConfig.authDomain),
 };
 
 const app: FirebaseApp = getApps().length ? getApps()[0]! : initializeApp(firebaseConfig);
