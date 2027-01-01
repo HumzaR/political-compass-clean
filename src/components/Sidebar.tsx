@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
 import clsx from "clsx";
+import SignOutButton from "./SignOutButton";
 import {
   Home,
   ListChecks,
@@ -29,7 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Settings",    href: "/settings",   icon: Settings },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ accountLabel }: { accountLabel?: string | null }) {
   const router = useRouter();
   const pathname = router.pathname || "/";
 
@@ -65,6 +66,15 @@ export default function Sidebar() {
           );
         })}
       </nav>
+
+      <div className="border-t px-2 py-3">
+        {accountLabel ? (
+          <p className="truncate px-3 pb-1 text-xs text-gray-500" title={accountLabel}>
+            Signed in as {accountLabel}
+          </p>
+        ) : null}
+        <SignOutButton className="w-full" />
+      </div>
     </aside>
   );
 }

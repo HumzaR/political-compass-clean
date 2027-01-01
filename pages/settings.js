@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { auth, db } from "../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
+import SignOutButton from "@/components/SignOutButton";
 import {
   doc,
   getDoc,
@@ -222,6 +223,16 @@ function SettingsInner() {
         ) : (
           <p className="text-gray-600">Set a username to get your shareable link.</p>
         )}
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-4 rounded border">
+        <div className="min-w-0">
+          <h3 className="font-semibold">Account</h3>
+          <p className="truncate text-sm text-gray-600">
+            Signed in as {user.email || user.displayName || "your account"}
+          </p>
+        </div>
+        <SignOutButton className="border bg-white" />
       </div>
     </div>
   );
