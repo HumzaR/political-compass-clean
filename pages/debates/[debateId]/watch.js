@@ -15,6 +15,7 @@ import {
   getModeLabel,
   getViewerId,
   speakerName,
+  speakerNameWithSide,
 } from "@/components/debates/social";
 
 const POLL_MS = 5000;
@@ -52,7 +53,7 @@ function Transcript({ debate, segments }) {
                   }`}
                 >
                   <div className={`mb-1 text-xs font-semibold ${isB ? "text-primary-foreground/75" : "text-muted-foreground"}`}>
-                    {isA ? speakerName(debate, "speakerA") : isB ? speakerName(debate, "speakerB") : "Unknown speaker"}
+                    {isA ? speakerNameWithSide(debate, "speakerA") : isB ? speakerNameWithSide(debate, "speakerB") : "Unknown speaker"}
                   </div>
                   <div className="whitespace-pre-wrap text-sm leading-6">{segment.text}</div>
                 </div>
@@ -336,8 +337,8 @@ export default function WatchDebatePage() {
                   </div>
                   <h1 className="mt-2 font-display text-3xl font-bold leading-tight tracking-tight">{debate.title}</h1>
                   <div className="mt-2 text-sm font-medium">
-                    {speakerName(debate, "speakerA")} <span className="text-muted-foreground">vs</span>{" "}
-                    {debate.speakerB ? speakerName(debate, "speakerB") : "Waiting for opponent"}
+                    {speakerNameWithSide(debate, "speakerA")} <span className="text-muted-foreground">vs</span>{" "}
+                    {debate.speakerB ? speakerNameWithSide(debate, "speakerB") : "Waiting for opponent"}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

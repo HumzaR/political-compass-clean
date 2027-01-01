@@ -22,6 +22,11 @@ import {
   DEFAULT_TURN_SECONDS,
   TURN_SECONDS_OPTIONS,
 } from "@/lib/debates/turns";
+import {
+  DEFAULT_ROUNDS_DURATION,
+  ROUNDS_DURATION_OPTIONS,
+  ROUNDS_STYLE,
+} from "@/lib/debates/rounds";
 import { CompassText, MiniCompass } from "@/components/debates/CompassBadge";
 
 const LENGTH_OPTIONS = [
@@ -289,6 +294,9 @@ export default function DebatesIndexPage() {
   const [format, setFormat] = useState("short");
   const [customDurationMinutes, setCustomDurationMinutes] = useState(10);
   const [domain, setDomain] = useState("politics");
+  const [structured, setStructured] = useState(true);
+  const [hostSide, setHostSide] = useState("for");
+  const [roundsMinutes, setRoundsMinutes] = useState(DEFAULT_ROUNDS_DURATION);
   const [turnSeconds, setTurnSeconds] = useState(DEFAULT_TURN_SECONDS);
   const [visibility, setVisibility] = useState("public");
   const [rounds, setRounds] = useState(1);
@@ -305,7 +313,9 @@ export default function DebatesIndexPage() {
     [customDurationMinutes]
   );
 
-  const showRoundSubtopics = roundCount > 1;
+  // Structured rounds are for voice only and set their own rounds.
+  const useStructured = structured && debateMode === "video_voice";
+  const showRoundSubtopics = !useStructured && roundCount > 1;
   const visibleHistory = items.slice(0, DEFAULT_HISTORY_COUNT);
   const liveCount = items.filter((item) => item.status === "live").length;
 
@@ -397,7 +407,7 @@ export default function DebatesIndexPage() {
         throw new Error("Motion is required.");
       }
 
-      if (format === "custom" && !durationMinutes) {
+      if (!useStructured && format === "custom" && !durationMinutes) {
         throw new Error("Enter a custom debate length.");
       }
 
@@ -432,6 +442,14 @@ export default function DebatesIndexPage() {
           roundSubtopics: cleanedSubtopics,
           turnSeconds: debateMode === "message" ? turnSeconds : null,
           visibility,
+          ...(useStructured
+            ? {
+                debateStyle: ROUNDS_STYLE,
+                hostSide,
+                durationMinutes: roundsMinutes,
+                rounds: 1,
+              }
+            : {}),
         }),
       });
 
@@ -538,7 +556,7 @@ export default function DebatesIndexPage() {
               />
             </div>
 
-            <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid flex-1 content-start grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Format">
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
                   <SegmentButton
@@ -593,6 +611,56 @@ export default function DebatesIndexPage() {
                 </Field>
               ) : null}
 
+              {debateMode === "video_voice" ? (
+                <Field label="Style" className="sm:col-span-2">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                    <SegmentButton active={structured} onClick={() => setStructured(true)}>
+                      Structured rounds
+                    </SegmentButton>
+
+                    <SegmentButton active={!structured} onClick={() => setStructured(false)}>
+                      Open conversation
+                    </SegmentButton>
+                  </div>
+
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    {structured
+                      ? "Openers, attack and defend, free debate, closings. One speaker at a time, two minutes at most."
+                      : "No sides or turns. Both microphones stay on."}
+                  </p>
+                </Field>
+              ) : null}
+
+              {useStructured ? (
+                <>
+                  <Field label="Your side">
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                      <SegmentButton active={hostSide === "for"} onClick={() => setHostSide("for")}>
+                        For
+                      </SegmentButton>
+
+                      <SegmentButton active={hostSide === "against"} onClick={() => setHostSide("against")}>
+                        Against
+                      </SegmentButton>
+                    </div>
+                  </Field>
+
+                  <Field label="Length in minutes">
+                    <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted p-1">
+                      {ROUNDS_DURATION_OPTIONS.map((option) => (
+                        <SegmentButton
+                          key={option}
+                          active={roundsMinutes === option}
+                          onClick={() => setRoundsMinutes(option)}
+                        >
+                          {option}
+                        </SegmentButton>
+                      ))}
+                    </div>
+                  </Field>
+                </>
+              ) : (
+              <>
               <Field label="Length" className="sm:col-span-2">
                 <div className="grid grid-cols-4 gap-2">
                   {LENGTH_OPTIONS.map((option) => (
@@ -656,6 +724,9 @@ export default function DebatesIndexPage() {
                 </div>
               </Field>
 
+              </>
+              )}
+
               <Field label="Audience" className="sm:col-span-2">
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
                   <SegmentButton
@@ -682,6 +753,7 @@ export default function DebatesIndexPage() {
                 </p>
               </Field>
 
+              {useStructured ? null : (
               <Field label="Status">
                 <div className="flex h-[46px] items-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 text-xs text-foreground">
                   <span className="h-1.5 w-1.5 rounded-full bg-primary" />
@@ -690,6 +762,7 @@ export default function DebatesIndexPage() {
                     : `${roundCount} rounds — add subtopics below.`}
                 </div>
               </Field>
+              )}
 
               {showRoundSubtopics ? (
                 <div className="sm:col-span-2">

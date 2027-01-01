@@ -4,6 +4,7 @@ import {
   handleError,
   requireActor,
 } from "@/lib/debates/http";
+import { isRoundsDebate, segmentRound } from "@/lib/debates/rounds";
 import {
   addMessageTurn,
   addTranscriptSegments,
@@ -83,7 +84,19 @@ export default async function handler(req, res) {
       });
     }
 
-    const savedSegments = await addTranscriptSegments(debateId, segments);
+    // Structured rounds: note the round each line was said in, and leave out
+    // anything said before the debate began.
+    const toSave = isRoundsDebate(debate)
+      ? segments
+          .map((s) => ({ ...s, round: segmentRound(debate, s?.speakerUserId) }))
+          .filter((s) => s.round)
+      : segments.map((s) => ({ ...s, round: null }));
+
+    if (!toSave.length) {
+      return res.status(202).json({ accepted: 0, segments: [] });
+    }
+
+    const savedSegments = await addTranscriptSegments(debateId, toSave);
 
     return res.status(202).json({
       accepted: savedSegments.length,

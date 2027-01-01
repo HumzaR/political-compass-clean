@@ -1,4 +1,5 @@
 import { allowMethods, badRequest, requireActor } from "@/lib/debates/http";
+import { normaliseRoundsDuration, ROUNDS_STYLE } from "@/lib/debates/rounds";
 import { normaliseVisibility } from "@/lib/debates/social";
 import { createDebate, listDebates } from "@/lib/debates/store";
 
@@ -39,12 +40,18 @@ export default async function handler(req, res) {
     roundSubtopics = [],
     turnSeconds = null,
     visibility,
+    debateStyle = null,
+    hostSide = null,
   } = req.body || {};
 
   const cleanTitle = String(title || "").trim();
   const cleanMotionText = String(motionText || title || "").trim();
-  const roundCount = normaliseRounds(rounds);
-  const cleanDurationMinutes = normaliseDurationMinutes(durationMinutes);
+  // Structured rounds set their own rounds and lengths (lib/debates/rounds.js).
+  const structured = debateStyle === ROUNDS_STYLE;
+  const roundCount = structured ? 1 : normaliseRounds(rounds);
+  const cleanDurationMinutes = structured
+    ? normaliseRoundsDuration(durationMinutes)
+    : normaliseDurationMinutes(durationMinutes);
 
   if (!cleanTitle || !cleanMotionText) {
     return badRequest(res, "title and motionText are required");
@@ -52,6 +59,18 @@ export default async function handler(req, res) {
 
   if (!DEBATE_MODES.has(debateMode)) {
     return badRequest(res, "debateMode must be video_voice or message");
+  }
+
+  if (debateStyle !== null && !structured) {
+    return badRequest(res, "debateStyle must be rounds or left out");
+  }
+
+  if (structured && debateMode !== "video_voice") {
+    return badRequest(res, "Structured rounds are for voice debates only");
+  }
+
+  if (structured && hostSide !== "for" && hostSide !== "against") {
+    return badRequest(res, "hostSide must be for or against");
   }
 
   if (!FORMATS.has(format)) {
@@ -97,14 +116,17 @@ export default async function handler(req, res) {
     title: cleanTitle,
     motionText: cleanMotionText,
     debateMode,
-    format,
-    durationMinutes: format === "custom" ? cleanDurationMinutes : null,
+    format: structured ? "custom" : format,
+    durationMinutes:
+      structured || format === "custom" ? cleanDurationMinutes : null,
     domain,
     rounds: roundCount,
     roundSubtopics: cleanedRoundSubtopics,
     createdByUid: actorUid,
     turnSeconds: debateMode === "message" ? turnSeconds : null,
     visibility: cleanVisibility,
+    debateStyle: structured ? ROUNDS_STYLE : null,
+    hostSide,
   });
 
   return res.status(201).json({ debate });
