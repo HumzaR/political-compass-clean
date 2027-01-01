@@ -1,7 +1,8 @@
 // pages/my-answers.js
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import questions from '../data/questions';
 import { computeContributions, aggregateAxes } from '../lib/scoring';
+import { loadAnswers, saveAnswers } from '../lib/answers';
 
 const LABELS = {
   1: 'Strongly Disagree',
@@ -10,20 +11,6 @@ const LABELS = {
   4: 'Agree',
   5: 'Strongly Agree',
 };
-
-function loadAnswers() {
-  try {
-    const raw = localStorage.getItem('pc_answers');
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-function saveAnswers(a) {
-  try {
-    localStorage.setItem('pc_answers', JSON.stringify(a));
-  } catch {}
-}
 
 function groupQuestions(allQs) {
   const hot = allQs.filter((q) => q.type === 'hot');
@@ -75,6 +62,9 @@ function QuestionRow({ q, value, onChange }) {
 
 export default function MyAnswersPage() {
   const [answers, setAnswers] = useState({});
+  const [ready, setReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('');
+  const latestSave = useRef(0);
   const { core, advanced, hot } = useMemo(() => groupQuestions(questions), []);
 
   // Live scores
@@ -88,15 +78,25 @@ export default function MyAnswersPage() {
   }, [answers]);
 
   useEffect(() => {
-    setAnswers(loadAnswers());
+    loadAnswers().then((loaded) => {
+      setAnswers(loaded || {});
+      setReady(true);
+    });
   }, []);
 
-  const handleChange = (qid, choice) => {
-    setAnswers((prev) => {
-      const next = { ...prev, [qid]: choice };
-      saveAnswers(next);
-      return next;
-    });
+  const handleChange = async (qid, choice) => {
+    const next = { ...answers, [qid]: choice };
+    setAnswers(next);
+    const saveId = ++latestSave.current;
+    setSaveStatus('Saving…');
+    let status = 'Saved.';
+    try {
+      await saveAnswers(next);
+    } catch {
+      status = 'Couldn’t save that change to your account. Try it again.';
+    }
+    // A newer change may still be saving; only the latest one reports.
+    if (saveId === latestSave.current) setSaveStatus(status);
   };
 
   const renderSection = (title, list) => {
@@ -113,6 +113,10 @@ export default function MyAnswersPage() {
       </section>
     );
   };
+
+  if (!ready) {
+    return <p className="max-w-4xl mx-auto px-5 py-8">Loading your answers…</p>;
+  }
 
   return (
     <div className="max-w-4xl mx-auto px-5 py-8">
@@ -141,6 +145,7 @@ export default function MyAnswersPage() {
           <p className="text-sm text-gray-700">
             Answered: <span className="font-medium">{answeredCount}</span> / {questions.length}
           </p>
+          <p className="mt-2 text-sm text-gray-600" role="status">{saveStatus}</p>
         </div>
       </div>
 
