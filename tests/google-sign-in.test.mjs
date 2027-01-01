@@ -6,16 +6,13 @@ import {
 } from "../lib/googleSignIn.js";
 
 const FIREBASE = "project.firebaseapp.com";
-const location = { protocol: "https:", host: "compass.example" };
+const LIVE = "political-compass-app-tlgp.vercel.app";
 
-test("auth domain is the app's own only when popups are unavailable over https", () => {
+test("only the live site handles sign-in on its own domain", () => {
+  assert.equal(pickAuthDomain(LIVE, FIREBASE), LIVE);
+  assert.equal(pickAuthDomain("preview-123.vercel.app", FIREBASE), FIREBASE);
+  assert.equal(pickAuthDomain("localhost:3000", FIREBASE), FIREBASE);
   assert.equal(pickAuthDomain(undefined, FIREBASE), FIREBASE);
-  assert.equal(pickAuthDomain({ open() {}, location }, FIREBASE), FIREBASE);
-  assert.equal(pickAuthDomain({ location }, FIREBASE), "compass.example");
-  assert.equal(
-    pickAuthDomain({ location: { protocol: "http:", host: "localhost:3000" } }, FIREBASE),
-    FIREBASE
-  );
 });
 
 test("sign-in errors are readable, and closing the popup is not an error", () => {
