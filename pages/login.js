@@ -1,12 +1,15 @@
 // pages/login.js
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import { canOpenPopup, googleSignInErrorMessage } from '../lib/googleSignIn';
 
 const provider = new GoogleAuthProvider();
 
@@ -17,14 +20,31 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const showGoogleError = (e) =>
+    setError(googleSignInErrorMessage(e, window.location.host));
+
+  // Finish a redirect sign-in when Google sends the user back here.
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result) window.location.href = '/quiz';
+      })
+      .catch(showGoogleError);
+  }, []);
+
   const handleGoogleLogin = async () => {
+    setError('');
+    setBusy(true);
     try {
-      setBusy(true);
+      if (!canOpenPopup(window)) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
       await signInWithPopup(auth, provider);
       // redirect home or to quiz
       window.location.href = '/quiz';
     } catch (e) {
-      setError(e.message || 'Google sign-in failed.');
+      showGoogleError(e);
     } finally {
       setBusy(false);
     }
