@@ -13,6 +13,7 @@ import {
   getDocs,
   addDoc,
 } from "firebase/firestore";
+import { pickAuthDomain } from "../../lib/googleSignIn";
 
 const fallbackConfig = {
   apiKey: "AIzaSyDTi7zDMs6Y_3QjuynwaL2ZQIXnnMx_6P8",
@@ -48,7 +49,11 @@ if (!hasCompleteEnvConfig && process.env.NODE_ENV === "production" && !allowFall
   );
 }
 
-const firebaseConfig = hasCompleteEnvConfig ? envConfig : fallbackConfig;
+const baseConfig = hasCompleteEnvConfig ? envConfig : fallbackConfig;
+const firebaseConfig = {
+  ...baseConfig,
+  authDomain: pickAuthDomain(typeof window === "undefined" ? undefined : window, baseConfig.authDomain),
+};
 
 const app: FirebaseApp = getApps().length ? getApps()[0]! : initializeApp(firebaseConfig);
 
