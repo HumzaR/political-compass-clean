@@ -27,6 +27,8 @@ import {
   ROUNDS_DURATION_OPTIONS,
   ROUNDS_STYLE,
 } from "@/lib/debates/rounds";
+import Measure from "@/components/debates/Measure";
+import { MAX_MEASURE_LENGTH } from "@/lib/debates/measure";
 import { CompassText, MiniCompass } from "@/components/debates/CompassBadge";
 
 const LENGTH_OPTIONS = [
@@ -258,6 +260,7 @@ function OpponentMatchCard({ match, myCompass }) {
             {host?.displayName || "Host"} ·{" "}
             <CompassText compass={host?.compass} />
           </div>
+          <Measure debate={debate} className="mt-1 text-xs" />
         </div>
       </div>
 
@@ -290,6 +293,7 @@ export default function DebatesIndexPage() {
   const [items, setItems] = useState([]);
 
   const [title, setTitle] = useState("");
+  const [measure, setMeasure] = useState("");
   const [debateMode, setDebateMode] = useState("video_voice");
   const [format, setFormat] = useState("short");
   const [customDurationMinutes, setCustomDurationMinutes] = useState(10);
@@ -434,6 +438,7 @@ export default function DebatesIndexPage() {
         body: JSON.stringify({
           title: cleanTitle,
           motionText: cleanTitle,
+          measureOfSuccess: measure,
           debateMode,
           format,
           durationMinutes: format === "custom" ? durationMinutes : null,
@@ -545,15 +550,37 @@ export default function DebatesIndexPage() {
 
           <form onSubmit={onCreate} className="flex min-h-0 flex-1 flex-col">
             <div className="mb-5">
-              <Label>Motion</Label>
+              <label htmlFor="debate-motion">
+                <Label>Motion</Label>
+              </label>
 
               <input
+                id="debate-motion"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="This house would…"
                 className="focus-ring mt-1.5 w-full rounded-xl border border-hairline bg-surface-2 px-4 py-3 font-display text-lg font-medium placeholder:font-normal placeholder:text-muted-foreground/50"
                 required
               />
+
+              <label htmlFor="debate-measure" className="mt-4 block">
+                <Label>Measure of success (optional)</Label>
+              </label>
+
+              <input
+                id="debate-measure"
+                value={measure}
+                onChange={(e) => setMeasure(e.target.value)}
+                maxLength={MAX_MEASURE_LENGTH}
+                placeholder="Median wealth, happiness, life expectancy…"
+                aria-describedby="debate-measure-hint"
+                className="focus-ring mt-1.5 w-full rounded-xl border border-hairline bg-surface-2 px-4 py-2.5 text-sm font-medium placeholder:font-normal placeholder:text-muted-foreground/50"
+              />
+
+              <p id="debate-measure-hint" className="mt-1.5 text-xs text-muted-foreground">
+                What should decide who is right? Both sides argue by it, and the
+                judge scores by it.
+              </p>
             </div>
 
             <div className="grid flex-1 content-start grid-cols-1 gap-4 sm:grid-cols-2">

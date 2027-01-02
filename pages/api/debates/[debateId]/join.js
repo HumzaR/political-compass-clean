@@ -20,6 +20,7 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         title: debate.title || "",
+        measureOfSuccess: debate.measureOfSuccess || null,
         side: debate.sides?.[mySeat || "speakerB"] || null,
       });
     }

@@ -17,6 +17,7 @@ import { isRoundsDebate, resolveFloor, sideLabel } from "@/lib/debates/rounds";
 import { describeDimensions } from "@/lib/debates/judging";
 import { resolveMindCheck, wasDecidedByMindChange } from "@/lib/debates/mindCheck";
 import { MindChangedResult, MindCheckPrompt } from "@/components/debates/MindCheck";
+import Measure from "@/components/debates/Measure";
 import RoundsBrief from "@/components/debates/RoundsBrief";
 import {
   ArrowLeft,
@@ -1726,6 +1727,8 @@ export default function DebateWorkspacePage() {
                 <h1 className="mt-1 font-display text-4xl font-bold leading-[1] tracking-tight lg:text-5xl">
                   {debate?.title || "Loading debate..."}
                 </h1>
+
+                <Measure debate={debate} className="mt-2" />
 
                 <p className="mt-2 text-sm font-medium text-muted-foreground">
                   {currentRoundLabel} · {getModeLabel(debateMode)} ·{" "}

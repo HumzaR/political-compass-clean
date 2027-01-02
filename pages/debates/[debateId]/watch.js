@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { onAuthStateChanged } from "firebase/auth";
 import { ArrowLeft, Eye, Gavel, Link2, Trophy, Users } from "lucide-react";
 
+import Measure from "@/components/debates/Measure";
 import { auth } from "@/lib/firebase";
 import { wasDecidedByMindChange } from "@/lib/debates/mindCheck";
 import {
@@ -348,6 +349,7 @@ export default function WatchDebatePage() {
                     <Tag>{getDomainLabel(debate.domain)}</Tag>
                   </div>
                   <h1 className="mt-2 font-display text-3xl font-bold leading-tight tracking-tight">{debate.title}</h1>
+                  <Measure debate={debate} className="mt-1" />
                   <div className="mt-2 text-sm font-medium">
                     {speakerNameWithSide(debate, "speakerA")} <span className="text-muted-foreground">vs</span>{" "}
                     {debate.speakerB ? speakerNameWithSide(debate, "speakerB") : "Waiting for opponent"}

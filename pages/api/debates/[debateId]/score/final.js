@@ -5,6 +5,7 @@ import {
   DRAW_MARGIN,
   JUDGE_CRITERIA,
 } from "@/lib/debates/judging";
+import { describeMeasureForJudge } from "@/lib/debates/measure";
 import { buildMindChangeResult, winnerByMindChange } from "@/lib/debates/mindCheck";
 import {
   claimScoring,
@@ -172,6 +173,7 @@ async function judgeWithOpenAI({ debate, transcriptSegments, speakerAText, speak
               format: debate.format || "",
               domain: debate.domain || "",
               ...(roundsFormat || {}),
+              ...(describeMeasureForJudge(debate) || {}),
             },
             judgingRules: {
               scoresOutOf100: true,
