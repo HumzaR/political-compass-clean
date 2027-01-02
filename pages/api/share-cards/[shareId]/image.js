@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
 import { getShareCardHeadline, isValidShareId } from "@/lib/debates/shareCard";
+import { wasDecidedByMindChange } from "@/lib/debates/mindCheck";
 import { getShareCard } from "@/lib/debates/store";
 
 const COLORS = {
@@ -61,6 +62,7 @@ function ScoreColumn({ speaker, color, isWinner }) {
 
 function renderShareCardImage(card) {
   const [speakerA, speakerB] = card.speakers;
+  const mindChanged = wasDecidedByMindChange(card);
 
   return new ImageResponse(
     (
@@ -77,7 +79,7 @@ function renderShareCardImage(card) {
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, color: COLORS.muted, letterSpacing: 3 }}>
-          <div style={{ display: "flex" }}>AI JUDGE RESULT</div>
+          <div style={{ display: "flex" }}>{mindChanged ? "MIND CHANGED" : "AI JUDGE RESULT"}</div>
           <div style={{ display: "flex" }}>POLITICAL COMPASS DEBATES</div>
         </div>
         <div style={{ display: "flex", marginTop: 14, fontSize: 34, color: COLORS.muted, maxHeight: 84, overflow: "hidden" }}>
@@ -86,11 +88,17 @@ function renderShareCardImage(card) {
         <div style={{ display: "flex", marginTop: 6, fontSize: 68, fontWeight: 800, color: COLORS.accent }}>
           {getShareCardHeadline(card)}
         </div>
-        <div style={{ display: "flex", gap: 28, marginTop: 26 }}>
-          <ScoreColumn speaker={speakerA} color={COLORS.speakerA} isWinner={card.winnerSpeakerId === "speakerA"} />
-          <ScoreColumn speaker={speakerB} color={COLORS.speakerB} isWinner={card.winnerSpeakerId === "speakerB"} />
-        </div>
-        {card.winnerReason ? (
+        {mindChanged ? (
+          <div style={{ display: "flex", marginTop: 40, padding: "36px 40px", borderRadius: 24, background: COLORS.panel, fontSize: 40, lineHeight: 1.35 }}>
+            {card.winnerReason}
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: 28, marginTop: 26 }}>
+            <ScoreColumn speaker={speakerA} color={COLORS.speakerA} isWinner={card.winnerSpeakerId === "speakerA"} />
+            <ScoreColumn speaker={speakerB} color={COLORS.speakerB} isWinner={card.winnerSpeakerId === "speakerB"} />
+          </div>
+        )}
+        {card.winnerReason && !mindChanged ? (
           <div style={{ display: "flex", marginTop: 26, fontSize: 24, color: COLORS.muted, lineHeight: 1.35, maxHeight: 70, overflow: "hidden" }}>
             {`“${card.winnerReason}”`}
           </div>

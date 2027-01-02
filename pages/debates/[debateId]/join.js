@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
+import Measure from "@/components/debates/Measure";
 import { sideLabel } from "@/lib/debates/rounds";
 import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
@@ -162,6 +163,7 @@ export default function DebateJoinPage() {
               <div className="mt-5 rounded-xl border border-hairline bg-surface-2 p-4">
                 <div className="text-sm font-medium text-muted-foreground">Motion</div>
                 <div className="font-display text-xl font-bold">{preview.title}</div>
+                <Measure debate={preview} className="mt-1" />
                 {preview.side ? (
                   <p className="mt-2 text-sm font-semibold">
                     You will argue {sideLabel(preview.side)} this motion.

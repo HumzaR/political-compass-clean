@@ -12,16 +12,9 @@ import {
 } from "@daily-co/daily-react";
 
 import FloorPanel from "@/components/debates/FloorPanel";
+import { describeDimensions } from "@/lib/debates/judging";
 import { createPauseDetector, sideLabel } from "@/lib/debates/rounds";
 import { otherSeat } from "@/lib/debates/turns";
-
-const DIMENSION_LABELS = {
-  argumentQuality: "Argument quality",
-  factualAccuracy: "Evidence usage",
-  rebuttalEffectiveness: "Rebuttal effectiveness",
-  rhetoricDelivery: "Delivery and rhetoric",
-  topicConsistency: "Topic consistency",
-};
 
 function getScoreForSpeaker(finalScore, speakerId) {
   const item = finalScore?.leaderboard?.find(
@@ -306,13 +299,9 @@ function ScoreCard({ label, name, score, animatedScore }) {
 }
 
 function DimensionBars({ dimensions }) {
-  const safeDimensions = dimensions || {};
-
   return (
     <div className="mt-4 space-y-3">
-      {Object.entries(DIMENSION_LABELS).map(([key, label]) => {
-        const value = Math.max(0, Math.min(100, Number(safeDimensions[key] || 0)));
-
+      {describeDimensions(dimensions).map(({ key, label, value }) => {
         return (
           <div key={key}>
             <div className="flex justify-between text-xs text-white/60">

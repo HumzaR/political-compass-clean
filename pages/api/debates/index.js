@@ -1,4 +1,5 @@
 import { allowMethods, badRequest, requireActor } from "@/lib/debates/http";
+import { cleanMeasure } from "@/lib/debates/measure";
 import { normaliseRoundsDuration, ROUNDS_STYLE } from "@/lib/debates/rounds";
 import { normaliseVisibility } from "@/lib/debates/social";
 import { createDebate, listDebates } from "@/lib/debates/store";
@@ -32,6 +33,7 @@ export default async function handler(req, res) {
   const {
     title,
     motionText,
+    measureOfSuccess,
     debateMode = "video_voice",
     format = "short",
     durationMinutes = null,
@@ -115,6 +117,7 @@ export default async function handler(req, res) {
   const debate = await createDebate({
     title: cleanTitle,
     motionText: cleanMotionText,
+    measureOfSuccess: cleanMeasure(measureOfSuccess) || null,
     debateMode,
     format: structured ? "custom" : format,
     durationMinutes:

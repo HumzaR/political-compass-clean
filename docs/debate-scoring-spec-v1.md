@@ -1,5 +1,10 @@
 # Debate Scoring Spec v1 (MVP)
 
+> Final results no longer use the dimensions and weights below. A debater who
+> says their mind was changed hands the other the win (`lib/debates/mindCheck.js`);
+> otherwise the AI judge scores 70% handling the points and 30% overall case
+> (`lib/debates/judging.js`).
+
 ## Purpose
 This spec defines a transparent scoring system for live and uploaded debates across politics, sports, and general topics.
 

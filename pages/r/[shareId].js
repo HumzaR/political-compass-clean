@@ -2,6 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { Compass, Gavel, MessageSquare, Trophy } from "lucide-react";
 
+import { wasDecidedByMindChange } from "@/lib/debates/mindCheck";
 import {
   getShareCardDescription,
   getShareCardHeadline,
@@ -65,6 +66,7 @@ export default function ShareCardPage({ card, pageUrl, imageUrl }) {
   const description = getShareCardDescription(card);
   const pageTitle = `${headline}: ${card.title}`;
   const [speakerA, speakerB] = card.speakers;
+  const mindChanged = wasDecidedByMindChange(card);
 
   return (
     <>
@@ -88,7 +90,7 @@ export default function ShareCardPage({ card, pageUrl, imageUrl }) {
         <div className="surface-card rounded-2xl p-6 sm:p-8">
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">
             <Gavel className="h-3.5 w-3.5" />
-            AI Judge Result
+            {mindChanged ? "Mind changed" : "AI Judge Result"}
           </div>
 
           <p className="mt-3 text-sm font-medium text-muted-foreground">
@@ -99,16 +101,18 @@ export default function ShareCardPage({ card, pageUrl, imageUrl }) {
             {headline}
           </h1>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            <SpeakerScore
-              speaker={speakerA}
-              isWinner={card.winnerSpeakerId === speakerA.speakerId}
-            />
-            <SpeakerScore
-              speaker={speakerB}
-              isWinner={card.winnerSpeakerId === speakerB.speakerId}
-            />
-          </div>
+          {mindChanged ? null : (
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <SpeakerScore
+                speaker={speakerA}
+                isWinner={card.winnerSpeakerId === speakerA.speakerId}
+              />
+              <SpeakerScore
+                speaker={speakerB}
+                isWinner={card.winnerSpeakerId === speakerB.speakerId}
+              />
+            </div>
+          )}
 
           {card.winnerReason ? (
             <div className="mt-5 rounded-xl border border-hairline bg-surface-2 p-4">
@@ -122,7 +126,9 @@ export default function ShareCardPage({ card, pageUrl, imageUrl }) {
           ) : null}
 
           <p className="mt-4 text-xs font-medium text-muted-foreground">
-            Scored by an AI judge from the debate transcript.
+            {mindChanged
+              ? "When a debater says their mind was changed, the other one wins."
+              : "Scored by an AI judge from the debate transcript."}
           </p>
         </div>
 

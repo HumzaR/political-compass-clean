@@ -14,6 +14,10 @@ import {
 } from "firebase/firestore";
 import { resolveTurn } from "@/lib/debates/turns";
 import { isRoundsDebate, resolveFloor, sideLabel } from "@/lib/debates/rounds";
+import { describeDimensions } from "@/lib/debates/judging";
+import { resolveMindCheck, wasDecidedByMindChange } from "@/lib/debates/mindCheck";
+import { MindChangedResult, MindCheckPrompt } from "@/components/debates/MindCheck";
+import Measure from "@/components/debates/Measure";
 import RoundsBrief from "@/components/debates/RoundsBrief";
 import {
   ArrowLeft,
@@ -43,14 +47,6 @@ const CustomDailyCall = dynamic(
   () => import("@/components/debates/CustomDailyCall"),
   { ssr: false }
 );
-
-const MESSAGE_DIMENSION_LABELS = {
-  argumentQuality: "Argument quality",
-  factualAccuracy: "Evidence usage",
-  rebuttalEffectiveness: "Rebuttal effectiveness",
-  rhetoricDelivery: "Delivery and rhetoric",
-  topicConsistency: "Topic consistency",
-};
 
 async function getAuthHeaders() {
   const user = auth.currentUser;
@@ -326,16 +322,9 @@ function MessageScoreCard({ label, name, score, animatedScore }) {
 }
 
 function MessageDimensionBars({ dimensions }) {
-  const safeDimensions = dimensions || {};
-
   return (
     <div className="mt-4 space-y-3">
-      {Object.entries(MESSAGE_DIMENSION_LABELS).map(([key, label]) => {
-        const value = Math.max(
-          0,
-          Math.min(100, Number(safeDimensions[key] || 0))
-        );
-
+      {describeDimensions(dimensions).map(({ key, label, value }) => {
         return (
           <div key={key}>
             <div className="flex justify-between text-xs font-medium text-muted-foreground">
@@ -949,14 +938,20 @@ export default function DebateWorkspacePage() {
   const roundsLive = isRounds && debate?.status === "live";
   const floor = roundsLive ? resolveFloor(debate, nowMs) : null;
 
+  // After the end: first "was your mind changed?", then the result.
+  const mindCheck = resolveMindCheck(debate, nowMs);
+  const awaitingResult = !!mindCheck && !debate?.finalScore;
+  const serverClockNeeded = roundsLive || awaitingResult;
+  const [scoringFailed, setScoringFailed] = useState(false);
+
   useEffect(() => {
-    if (!roundsLive) return;
+    if (!serverClockNeeded) return;
 
     const tick = () => setNowMs(Date.now() + serverOffsetRef.current.ms);
     tick();
     const id = setInterval(tick, 200);
     return () => clearInterval(id);
-  }, [roundsLive]);
+  }, [serverClockNeeded]);
 
   const participants = debate?.participants || [];
   const hasTwoParticipants = participants.length >= 2;
@@ -1108,11 +1103,22 @@ export default function DebateWorkspacePage() {
   const shouldShowResultGraphic =
     debate?.status === "ended" || (debate?.status === "live" && timeIsUp);
 
+  const mindChangedWin = wasDecidedByMindChange(debate?.finalScore);
+
   const resultSummary = useMemo(() => {
     const finalScore = debate?.finalScore;
 
     if (!finalScore) {
       return null;
+    }
+
+    if (wasDecidedByMindChange(finalScore)) {
+      const name =
+        finalScore.winnerSpeakerId === "speakerA" ? speakerAName : speakerBName;
+      return {
+        title: `${name} won the debate`,
+        body: finalScore.explanation?.winnerReason || "",
+      };
     }
 
     const leaderboard = finalScore.leaderboard || [];
@@ -1351,15 +1357,44 @@ export default function DebateWorkspacePage() {
     // While live listeners run, a slow refresh still picks up round scores,
     // which have no listener of their own.
     const listening = followLive && liveSync === "live";
+    const quickRefresh =
+      roundsLive || awaitingResult || (status === "live" && timeIsUp);
 
     const id = setInterval(() => {
       loadWorkspace({ silent: true });
-    }, listening ? 30000 : roundsLive ? 1500 : 5000);
+    }, listening ? 30000 : quickRefresh ? 1500 : 5000);
 
     return () => clearInterval(id);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debate?.status, debateId, followLive, roundsLive, liveSync]);
+  }, [
+    debate?.status,
+    debateId,
+    followLive,
+    roundsLive,
+    awaitingResult,
+    timeIsUp,
+    liveSync,
+  ]);
+
+  async function requestApi(path, method = "POST", body) {
+    const res = await fetch(path, {
+      method,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(await getAuthHeaders()),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+
+    const json = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      throw new Error(json?.error || "Request failed");
+    }
+
+    return json;
+  }
 
   async function callApi(path, method = "POST", body) {
     setBusy(true);
@@ -1367,26 +1402,63 @@ export default function DebateWorkspacePage() {
     setNotice("");
 
     try {
-      const res = await fetch(path, {
-        method,
-        headers: {
-          ...(body ? { "Content-Type": "application/json" } : {}),
-          ...(await getAuthHeaders()),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-
-      const json = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        throw new Error(json?.error || "Request failed");
-      }
-
-      return json;
+      return await requestApi(path, method, body);
     } finally {
       setBusy(false);
     }
   }
+
+  async function answerMindCheck(changed) {
+    const json = await requestApi(`/api/debates/${debateId}/mind`, "POST", {
+      changed,
+    });
+
+    setWorkspace((prev) =>
+      prev ? { ...prev, debate: { ...prev.debate, mindCheck: json.mindCheck } } : prev
+    );
+  }
+
+  // Once the mind-changed question is settled, both debaters' browsers ask for
+  // the result, so it still comes if one of them has left. The server works it
+  // out once and tells the other to wait.
+  const readyForResult =
+    awaitingResult &&
+    !mindCheck.open &&
+    !scoringFailed &&
+    (isOwner || isParticipant);
+
+  useEffect(() => {
+    if (!readyForResult) return;
+
+    let cancelled = false;
+    let timer = null;
+
+    async function askForResult() {
+      try {
+        const json = await requestApi(`/api/debates/${debateId}/score/final`);
+        if (cancelled) return;
+
+        if (json.pending) {
+          timer = setTimeout(askForResult, (json.retryAfterSeconds || 3) * 1000);
+        } else {
+          await loadWorkspace({ silent: true });
+        }
+      } catch (e) {
+        if (cancelled) return;
+        setScoringFailed(true);
+        setError(e.message || "Could not work out the result.");
+      }
+    }
+
+    askForResult();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readyForResult, debateId]);
 
   const floorRequestRef = useRef(false);
 
@@ -1495,13 +1567,7 @@ export default function DebateWorkspacePage() {
 
     try {
       await callApi(`/api/debates/${debateId}/end`, "POST");
-
-      await callApi(`/api/debates/${debateId}/score/final`, "POST", {
-        confidenceFactor: 1,
-      });
-
-      setNotice("Debate ended and transcript-based final score computed.");
-      await loadWorkspace();
+      await loadWorkspace({ silent: true });
     } catch (e) {
       setError(e.message || "Could not finish debate.");
     }
@@ -1571,13 +1637,7 @@ export default function DebateWorkspacePage() {
       }
 
       await callApi(`/api/debates/${debateId}/end`, "POST");
-
-      await callApi(`/api/debates/${debateId}/score/final`, "POST", {
-        confidenceFactor: 1,
-      });
-
-      setNotice("Debate ended and transcript-based final score computed.");
-      await loadWorkspace();
+      await loadWorkspace({ silent: true });
     } catch (e) {
       setError(e.message);
     }
@@ -1585,15 +1645,13 @@ export default function DebateWorkspacePage() {
 
   async function onComputeFinal() {
     try {
-      if (!isOwner) {
-        throw new Error("Only the debate owner can compute the final score.");
+      if (awaitingResult) {
+        setError("");
+        setScoringFailed(false); // asks again
+        return;
       }
 
-      await callApi(`/api/debates/${debateId}/score/final`, "POST", {
-        confidenceFactor: 1,
-      });
-
-      setNotice("Transcript-based final score computed.");
+      await callApi(`/api/debates/${debateId}/score/final`);
       await loadWorkspace();
     } catch (e) {
       setError(e.message);
@@ -1639,6 +1697,13 @@ export default function DebateWorkspacePage() {
 
   return (
     <div className="min-h-screen w-full p-3 lg:p-4">
+      <MindCheckPrompt
+        check={awaitingResult ? mindCheck : null}
+        mySeat={mySeat}
+        opponentName={mySeat === "speakerA" ? speakerBName : speakerAName}
+        onAnswer={answerMindCheck}
+      />
+
       <div className="grid min-h-[calc(100vh-2rem)] w-full grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-4">
         <main className="flex min-h-0 flex-col gap-3">
           <section className="surface-card rounded-2xl p-5 lg:p-7">
@@ -1662,6 +1727,8 @@ export default function DebateWorkspacePage() {
                 <h1 className="mt-1 font-display text-4xl font-bold leading-[1] tracking-tight lg:text-5xl">
                   {debate?.title || "Loading debate..."}
                 </h1>
+
+                <Measure debate={debate} className="mt-2" />
 
                 <p className="mt-2 text-sm font-medium text-muted-foreground">
                   {currentRoundLabel} · {getModeLabel(debateMode)} ·{" "}
@@ -1807,9 +1874,26 @@ export default function DebateWorkspacePage() {
                 </div>
               ) : null}
 
+              {mindChangedWin ? (
+                <MindChangedResult
+                  finalScore={debate.finalScore}
+                  winnerName={
+                    debate.finalScore.winnerSpeakerId === "speakerA"
+                      ? speakerAName
+                      : speakerBName
+                  }
+                />
+              ) : null}
+
+              {debate?.finalScore?.bothMindsChanged ? (
+                <Notice>
+                  You both said your mind was changed, so the judge decided it.
+                </Notice>
+              ) : null}
+
               {isMessageDebate ? (
                 <div className="space-y-3">
-                  {shouldShowResultGraphic ? (
+                  {shouldShowResultGraphic && !mindChangedWin ? (
                     <MessageResultGraphic
                       finalScore={debate?.finalScore}
                       speakerAName={speakerAName}
@@ -1835,7 +1919,7 @@ export default function DebateWorkspacePage() {
                 </div>
               ) : null}
 
-              {isVideoVoiceDebate && liveRoomUrl ? (
+              {isVideoVoiceDebate && liveRoomUrl && !mindChangedWin ? (
                 <CustomDailyCall
                   roomUrl={liveRoomUrl}
                   token={liveToken}
@@ -1902,7 +1986,7 @@ export default function DebateWorkspacePage() {
                     />
                   ) : null}
 
-                  {!resultSummary && isOwner ? (
+                  {!resultSummary && (!mindCheck || scoringFailed) ? (
                     <div className="mt-4 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4">
                       <p className="text-sm font-medium text-muted-foreground">
                         No final score was found. You can retry transcript-based

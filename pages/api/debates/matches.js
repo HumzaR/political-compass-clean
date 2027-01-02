@@ -42,6 +42,7 @@ export default async function handler(req, res) {
             id: debate.id,
             title: debate.title,
             motionText: debate.motionText,
+            measureOfSuccess: debate.measureOfSuccess || null,
             debateMode: debate.debateMode,
             format: debate.format,
             durationMinutes: debate.durationMinutes,
