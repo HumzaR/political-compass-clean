@@ -5,6 +5,7 @@ import {
   requireDebateOwner,
 } from "@/lib/debates/http";
 import { getDebate, listTranscriptSegments, setFinalScore } from "@/lib/debates/store";
+import { describeForJudge, isRoundsDebate, sideLabel } from "@/lib/debates/rounds";
 import { applyRatingsForDebate } from "@/lib/debates/socialStore";
 
 async function applyRatingsSafely(debateId) {
@@ -43,7 +44,9 @@ function buildTranscriptText(segments, speakerId) {
     .trim();
 }
 
-function buildFullTranscript(segments) {
+function buildFullTranscript(segments, debate) {
+  const sides = isRoundsDebate(debate) ? debate.sides : null;
+
   return (segments || [])
     .map((segment, index) => {
       const speaker =
@@ -53,7 +56,11 @@ function buildFullTranscript(segments) {
             ? "Speaker B"
             : "Unknown speaker";
 
-      return `${index + 1}. ${speaker}: ${segment.text}`;
+      const side = sides?.[segment.speakerUserId];
+      const sideText = side ? ` (${sideLabel(side)})` : "";
+      const roundText = segment.round?.label ? ` [${segment.round.label}]` : "";
+
+      return `${index + 1}. ${speaker}${sideText}${roundText}: ${segment.text}`;
     })
     .join("\n");
 }
@@ -218,7 +225,8 @@ async function judgeWithOpenAI({ debate, transcriptSegments, speakerAText, speak
 
   const model = process.env.OPENAI_JUDGE_MODEL || "gpt-5.5";
 
-  const fullTranscript = buildFullTranscript(transcriptSegments);
+  const fullTranscript = buildFullTranscript(transcriptSegments, debate);
+  const roundsFormat = describeForJudge(debate);
 
   const payload = {
     model,
@@ -237,6 +245,7 @@ async function judgeWithOpenAI({ debate, transcriptSegments, speakerAText, speak
               motionText: debate.motionText || "",
               format: debate.format || "",
               domain: debate.domain || "",
+              ...(roundsFormat || {}),
             },
             judgingRules: {
               scoresOutOf100: true,

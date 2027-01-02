@@ -13,6 +13,8 @@ import {
   where,
 } from "firebase/firestore";
 import { resolveTurn } from "@/lib/debates/turns";
+import { isRoundsDebate, resolveFloor, sideLabel } from "@/lib/debates/rounds";
+import RoundsBrief from "@/components/debates/RoundsBrief";
 import {
   ArrowLeft,
   Check,
@@ -86,6 +88,18 @@ function getDebateDurationSeconds(format, durationMinutes) {
   }
 
   return 5 * 60;
+}
+
+// A slow refresh can answer after a newer live update: keep the later turn.
+function keepNewestFloor(previous, next) {
+  const before = previous?.debate?.floor;
+  const after = next?.debate?.floor;
+
+  if (!before || (after && after.turn >= before.turn)) {
+    return next;
+  }
+
+  return { ...next, debate: { ...next.debate, floor: before } };
 }
 
 function getModeLabel(debateMode) {
@@ -901,6 +915,23 @@ export default function DebateWorkspacePage() {
 
   const autoFinishStartedRef = useRef(false);
 
+  // Structured rounds run on the server's clock, so both debaters' screens
+  // (and microphones) switch together even if their own clocks are off.
+  const serverOffsetRef = useRef({ ms: 0, roundTripMs: Infinity });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  function noteServerTime(serverNowMs, sentAtMs) {
+    const receivedAtMs = Date.now();
+    const roundTripMs = receivedAtMs - sentAtMs;
+
+    if (serverNowMs && roundTripMs < serverOffsetRef.current.roundTripMs) {
+      serverOffsetRef.current = {
+        ms: serverNowMs - (sentAtMs + receivedAtMs) / 2,
+        roundTripMs,
+      };
+    }
+  }
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u || null);
@@ -913,6 +944,19 @@ export default function DebateWorkspacePage() {
   const debateMode = debate?.debateMode || "video_voice";
   const isMessageDebate = debateMode === "message";
   const isVideoVoiceDebate = debateMode !== "message";
+  const isRounds = isRoundsDebate(debate);
+  const followLive = isMessageDebate || isRounds;
+  const roundsLive = isRounds && debate?.status === "live";
+  const floor = roundsLive ? resolveFloor(debate, nowMs) : null;
+
+  useEffect(() => {
+    if (!roundsLive) return;
+
+    const tick = () => setNowMs(Date.now() + serverOffsetRef.current.ms);
+    tick();
+    const id = setInterval(tick, 200);
+    return () => clearInterval(id);
+  }, [roundsLive]);
 
   const participants = debate?.participants || [];
   const hasTwoParticipants = participants.length >= 2;
@@ -973,8 +1017,12 @@ export default function DebateWorkspacePage() {
     timerReady,
   ]);
 
-  const currentRoundLabel = activeRound
-    ? getRoundDisplay(activeRound)
+  const currentRoundLabel = roundsLive
+    ? floor?.label || (floor ? "Wrapping up" : "Waiting for both debaters")
+    : activeRound
+    ? isRounds
+      ? "Structured rounds"
+      : getRoundDisplay(activeRound)
     : debate?.status === "ended"
       ? "Debate ended"
       : "Not started";
@@ -1048,9 +1096,17 @@ export default function DebateWorkspacePage() {
     return getLengthLabel(debate?.format || "short", debate?.durationMinutes);
   }, [debate?.format, debate?.durationMinutes]);
 
+  const shownRemainingSeconds = isRounds
+    ? floor?.totalRemainingSeconds ??
+      getDebateDurationSeconds(debate?.format, debate?.durationMinutes)
+    : remainingSeconds;
+
+  const timeIsUp = isRounds
+    ? !!floor?.readyToJudge
+    : timerReady && remainingSeconds === 0;
+
   const shouldShowResultGraphic =
-    debate?.status === "ended" ||
-    (debate?.status === "live" && timerReady && remainingSeconds === 0);
+    debate?.status === "ended" || (debate?.status === "live" && timeIsUp);
 
   const resultSummary = useMemo(() => {
     const finalScore = debate?.finalScore;
@@ -1155,6 +1211,7 @@ export default function DebateWorkspacePage() {
         setNotice("");
       }
 
+      const sentAtMs = Date.now();
       const res = await fetch(`/api/debates/${debateId}/workspace`, {
         headers: await getAuthHeaders(),
       });
@@ -1165,7 +1222,8 @@ export default function DebateWorkspacePage() {
         throw new Error(body?.error || "Failed to load workspace");
       }
 
-      setWorkspace(body);
+      noteServerTime(body?.meta?.serverNowMs, sentAtMs);
+      setWorkspace((prev) => keepNewestFloor(prev, body));
     } catch (e) {
       setError(e.message || "Failed to load workspace");
     } finally {
@@ -1185,10 +1243,11 @@ export default function DebateWorkspacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, debateId]);
 
-  // Text debates follow Firestore live. If the listeners can't attach (for
-  // example the security rules don't allow it yet), fall back to polling.
+  // Text debates and structured rounds follow Firestore live. If the listeners
+  // can't attach (for example the security rules don't allow it yet), fall
+  // back to polling.
   useEffect(() => {
-    if (!user || !debateId || !isMessageDebate) {
+    if (!user || !debateId || !followLive) {
       return;
     }
 
@@ -1280,7 +1339,7 @@ export default function DebateWorkspacePage() {
     };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, debateId, isMessageDebate]);
+  }, [user, debateId, followLive]);
 
   useEffect(() => {
     const status = debate?.status;
@@ -1291,16 +1350,16 @@ export default function DebateWorkspacePage() {
 
     // While live listeners run, a slow refresh still picks up round scores,
     // which have no listener of their own.
-    const listening = isMessageDebate && liveSync === "live";
+    const listening = followLive && liveSync === "live";
 
     const id = setInterval(() => {
       loadWorkspace({ silent: true });
-    }, listening ? 30000 : 5000);
+    }, listening ? 30000 : roundsLive ? 1500 : 5000);
 
     return () => clearInterval(id);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debate?.status, debateId, isMessageDebate, liveSync]);
+  }, [debate?.status, debateId, followLive, roundsLive, liveSync]);
 
   async function callApi(path, method = "POST", body) {
     setBusy(true);
@@ -1326,6 +1385,46 @@ export default function DebateWorkspacePage() {
       return json;
     } finally {
       setBusy(false);
+    }
+  }
+
+  const floorRequestRef = useRef(false);
+
+  // Not callApi: this runs by itself mid-debate and must not clear messages or
+  // disable buttons. Callers repeat it until the floor moves.
+  async function changeFloor(body) {
+    if (floorRequestRef.current) return;
+    floorRequestRef.current = true;
+
+    try {
+      const sentAtMs = Date.now();
+      const res = await fetch(`/api/debates/${debateId}/floor`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAuthHeaders()),
+        },
+        body: JSON.stringify(body),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "Could not change speaker");
+
+      noteServerTime(json.serverNowMs, sentAtMs);
+      if (json.floor) {
+        setWorkspace((prev) =>
+          prev
+            ? keepNewestFloor(prev, {
+                ...prev,
+                debate: { ...prev.debate, floor: json.floor },
+              })
+            : prev
+        );
+      }
+    } catch (e) {
+      console.warn("[debates] Could not change speaker:", e);
+    } finally {
+      floorRequestRef.current = false;
     }
   }
 
@@ -1413,18 +1512,14 @@ export default function DebateWorkspacePage() {
       return;
     }
 
-    if (!timerReady) {
-      return;
-    }
-
-    if (remainingSeconds > 0) {
+    if (!timeIsUp) {
       return;
     }
 
     onTimerFinished();
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remainingSeconds, timerReady, debate?.status]);
+  }, [timeIsUp, debate?.status]);
 
   async function copyInviteLink() {
     try {
@@ -1603,7 +1698,7 @@ export default function DebateWorkspacePage() {
               <MetricCard
                 icon={<Clock className="h-3.5 w-3.5" />}
                 label="Timer"
-                value={debate?.status === "live" ? formatTimer(remainingSeconds) : "00:00"}
+                value={debate?.status === "live" ? formatTimer(shownRemainingSeconds) : "00:00"}
               />
 
               <MetricCard
@@ -1614,8 +1709,12 @@ export default function DebateWorkspacePage() {
 
               <MetricCard
                 icon={<Trophy className="h-3.5 w-3.5" />}
-                label="Rounds"
-                value={`${roundCount || 0} total`}
+                label={isRounds ? "Your side" : "Rounds"}
+                value={
+                  isRounds
+                    ? sideLabel(debate?.sides?.[mySeat]) || "None"
+                    : `${roundCount || 0} total`
+                }
               />
             </div>
           </section>
@@ -1634,6 +1733,10 @@ export default function DebateWorkspacePage() {
             </div>
           ) : (
             <>
+              {isRounds && debate?.status === "scheduled" ? (
+                <RoundsBrief mySide={debate?.sides?.[mySeat]} />
+              ) : null}
+
               {isWaitingForOpponent ? (
                 <div className="surface-card rounded-2xl p-8 text-center">
                   <Loader2 className="mx-auto h-10 w-10 animate-spin text-primary" />
@@ -1719,7 +1822,7 @@ export default function DebateWorkspacePage() {
                     transcriptSegments={workspace?.transcriptSegments || []}
                     speakerAName={speakerAName}
                     speakerBName={speakerBName}
-                    timerText={formatTimer(remainingSeconds)}
+                    timerText={formatTimer(shownRemainingSeconds)}
                     currentRoundLabel={currentRoundLabel}
                     busy={busy}
                     isParticipant={isParticipant}
@@ -1739,7 +1842,7 @@ export default function DebateWorkspacePage() {
                   userName={user?.displayName || user?.email || "Debater"}
                   debateTitle={debate?.title || "Untitled debate"}
                   debateStatus={debate?.status}
-                  timerText={formatTimer(remainingSeconds)}
+                  timerText={formatTimer(shownRemainingSeconds)}
                   currentRoundLabel={currentRoundLabel}
                   speakerAName={speakerAName}
                   speakerBName={speakerBName}
@@ -1749,6 +1852,12 @@ export default function DebateWorkspacePage() {
                   endingDebate={busy}
                   onEndDebate={onEnd}
                   onTranscriptSegment={saveDailyTranscriptSegment}
+                  mySeat={mySeat}
+                  rounds={isRounds}
+                  sides={debate?.sides}
+                  floor={floor}
+                  onStartFloor={() => changeFloor({ action: "start" })}
+                  onPassFloor={(turn) => changeFloor({ action: "pass", turn })}
                 />
               ) : null}
 
@@ -1831,6 +1940,12 @@ export default function DebateWorkspacePage() {
                               >
                                 <div className="text-xs font-semibold text-foreground">
                                   {name}
+                                  {segment.round?.label ? (
+                                    <span className="font-medium text-muted-foreground">
+                                      {" "}
+                                      · {segment.round.label}
+                                    </span>
+                                  ) : null}
                                 </div>
 
                                 <div className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -1866,14 +1981,14 @@ export default function DebateWorkspacePage() {
 
           <div className="mt-4 space-y-3">
             <ParticipantCard
-              label="Speaker A"
+              label={sideLabel(debate?.sides?.speakerA) || "Speaker A"}
               participant={speakerA}
               fallbackName="Debater A"
               dotColor={DOT_COLORS[0]}
             />
 
             <ParticipantCard
-              label="Speaker B"
+              label={sideLabel(debate?.sides?.speakerB) || "Speaker B"}
               participant={speakerB}
               fallbackName="Debater B"
               dotColor={DOT_COLORS[1]}
@@ -1900,15 +2015,19 @@ export default function DebateWorkspacePage() {
                   <span className="text-foreground">{estimatedDurationLabel}</span>
                 </div>
 
-                <div className="flex justify-between gap-3">
-                  <span>Rounds</span>
-                  <span className="text-foreground">{roundCount || 0}</span>
-                </div>
+                {isRounds ? null : (
+                  <>
+                    <div className="flex justify-between gap-3">
+                      <span>Rounds</span>
+                      <span className="text-foreground">{roundCount || 0}</span>
+                    </div>
 
-                <div className="flex justify-between gap-3">
-                  <span>Closed</span>
-                  <span className="text-foreground">{closedRoundCount}</span>
-                </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Closed</span>
+                      <span className="text-foreground">{closedRoundCount}</span>
+                    </div>
+                  </>
+                )}
 
                 <div className="flex justify-between gap-3">
                   <span>Live room</span>

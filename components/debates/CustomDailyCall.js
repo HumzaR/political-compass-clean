@@ -5,10 +5,15 @@ import {
   DailyProvider,
   DailyVideo,
   useDaily,
+  useLocalSessionId,
   useMeetingState,
   useParticipantIds,
   useParticipantProperty,
 } from "@daily-co/daily-react";
+
+import FloorPanel from "@/components/debates/FloorPanel";
+import { createPauseDetector, sideLabel } from "@/lib/debates/rounds";
+import { otherSeat } from "@/lib/debates/turns";
 
 const DIMENSION_LABELS = {
   argumentQuality: "Argument quality",
@@ -111,12 +116,16 @@ function isFinalTranscriptEvent(event) {
   return true;
 }
 
-function ParticipantTile({ sessionId, fallbackName, label }) {
+function ParticipantTile({ sessionId, fallbackName, label, preferFallbackName, active }) {
   const participantName = useParticipantProperty(sessionId, "user_name");
   const isLocal = useParticipantProperty(sessionId, "local");
   const tracks = useParticipantProperty(sessionId, "tracks") || {};
 
-  const displayName = participantName || fallbackName || "Debater";
+  const displayName =
+    (preferFallbackName && fallbackName) ||
+    participantName ||
+    fallbackName ||
+    "Debater";
   const videoState = tracks?.video?.state;
   const audioState = tracks?.audio?.state;
 
@@ -124,7 +133,11 @@ function ParticipantTile({ sessionId, fallbackName, label }) {
   const micOn = audioState === "playable";
 
   return (
-    <div className="relative min-h-[340px] overflow-hidden rounded-2xl border border-white/10 bg-neutral-900">
+    <div
+      className={`relative min-h-[340px] overflow-hidden rounded-2xl border bg-neutral-900 ${
+        active ? "border-white ring-2 ring-white" : "border-white/10"
+      }`}
+    >
       {cameraOn && sessionId ? (
         <DailyVideo
           sessionId={sessionId}
@@ -183,13 +196,26 @@ function EmptyTile({ label }) {
   );
 }
 
-function CallControls({ joined, isOwner, endingDebate, onEndDebate }) {
+function CallControls({
+  joined,
+  isOwner,
+  endingDebate,
+  onEndDebate,
+  rounds,
+  micOn,
+  setMicOn,
+}) {
   const callObject = useDaily();
-  const [micOn, setMicOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(true);
 
   function toggleMic() {
     if (!callObject) return;
+
+    // In structured rounds the floor decides when the mic is really on.
+    if (rounds) {
+      setMicOn(!micOn);
+      return;
+    }
 
     const next = !callObject.localAudio();
     callObject.setLocalAudio(next);
@@ -400,6 +426,8 @@ function SpeakerJudgeCard({ label, name, breakdown }) {
 }
 
 function ResultGraphic({
+  labelA,
+  labelB,
   finalScore,
   speakerAName,
   speakerBName,
@@ -537,14 +565,14 @@ function ResultGraphic({
 
         <div className="mt-8 grid gap-5 md:grid-cols-2">
           <ScoreCard
-            label="Speaker A"
+            label={labelA}
             name={speakerAName}
             score={speakerAScore}
             animatedScore={animatedA}
           />
 
           <ScoreCard
-            label="Speaker B"
+            label={labelB}
             name={speakerBName}
             score={speakerBScore}
             animatedScore={animatedB}
@@ -597,13 +625,13 @@ function ResultGraphic({
 
               <div className="mt-5 grid gap-5 lg:grid-cols-2">
                 <SpeakerJudgeCard
-                  label="Speaker A"
+                  label={labelA}
                   name={speakerAName}
                   breakdown={speakerABreakdown}
                 />
 
                 <SpeakerJudgeCard
-                  label="Speaker B"
+                  label={labelB}
                   name={speakerBName}
                   breakdown={speakerBBreakdown}
                 />
@@ -632,14 +660,23 @@ function CustomDailyCallInner({
   endingDebate,
   onEndDebate,
   onTranscriptSegment,
+  mySeat,
+  rounds = false,
+  sides,
+  floor,
+  onStartFloor,
+  onPassFloor,
 }) {
   const callObject = useDaily();
   const meetingState = useMeetingState();
- const participantIds = useParticipantIds() || [];
+  const participantIds = useParticipantIds() || [];
+  const localSessionId = useLocalSessionId();
 
   const [joinError, setJoinError] = useState("");
   const [joining, setJoining] = useState(false);
   const [transcriptionStatus, setTranscriptionStatus] = useState("off");
+  const [micOn, setMicOn] = useState(true);
+  const [passing, setPassing] = useState(false);
 
   const savedTranscriptKeysRef = useRef(new Set());
   const transcriptionStartedRef = useRef(false);
@@ -654,10 +691,85 @@ function CustomDailyCallInner({
 
   const speakerBySessionId = useMemo(() => {
     const map = {};
+
+    // We know our own seat, so whoever else is in the call has the other one.
+    if (mySeat && localSessionId) {
+      map[localSessionId] = mySeat;
+      const other = participantIds.find((id) => id !== localSessionId);
+      if (other) map[other] = otherSeat(mySeat);
+      return map;
+    }
+
     if (participantIds[0]) map[participantIds[0]] = "speakerA";
     if (participantIds[1]) map[participantIds[1]] = "speakerB";
     return map;
-  }, [participantIds]);
+  }, [participantIds, localSessionId, mySeat]);
+
+  const bothPresent = participantIds.length >= 2;
+  const floorStatus = floor?.status || null;
+  const myFloor = floorStatus === "speaking" && floor.seat === mySeat;
+  const micAllowed = !floorStatus || myFloor;
+
+  const floorActionsRef = useRef({});
+
+  useEffect(() => {
+    floorActionsRef.current = { onStartFloor, onPassFloor };
+  }, [onStartFloor, onPassFloor]);
+
+  // Structured rounds: the clock starts once both debaters are in the call.
+  useEffect(() => {
+    if (!rounds || !joined || !bothPresent || floorStatus) return;
+    if (debateStatus !== "live") return;
+
+    const start = () => floorActionsRef.current.onStartFloor?.();
+    start();
+    const id = setInterval(start, 3000);
+    return () => clearInterval(id);
+  }, [rounds, joined, bothPresent, floorStatus, debateStatus]);
+
+  // Structured rounds: only the speaker's microphone is on.
+  useEffect(() => {
+    if (!rounds || !joined || !callObject) return;
+    callObject.setLocalAudio(micOn && micAllowed);
+  }, [rounds, joined, callObject, micOn, micAllowed]);
+
+  // Structured rounds: watch our own level, and hand over after a pause.
+  useEffect(() => {
+    if (!rounds || !joined || !callObject) return;
+
+    callObject.startLocalAudioLevelObserver(100).catch((error) => {
+      console.error("Could not measure the microphone level", error);
+    });
+
+    return () => {
+      try {
+        callObject.stopLocalAudioLevelObserver();
+      } catch {}
+    };
+  }, [rounds, joined, callObject]);
+
+  const turn = floor?.turn;
+  const phase = floor?.phase;
+
+  useEffect(() => {
+    setPassing(false);
+    if (!rounds || !joined || !callObject || !myFloor) return;
+
+    const detector = createPauseDetector(phase, Date.now());
+
+    const id = setInterval(() => {
+      if (!callObject.isLocalAudioLevelObserverRunning()) return;
+
+      // A debater who muted themselves counts as quiet.
+      const level = micOn ? callObject.getLocalAudioLevel() : 0.001;
+      const result = detector.update(level, Date.now());
+
+      setPassing(result.passing || result.pass);
+      if (result.pass) floorActionsRef.current.onPassFloor?.(turn);
+    }, 100);
+
+    return () => clearInterval(id);
+  }, [rounds, joined, callObject, myFloor, phase, turn, micOn]);
 
   useEffect(() => {
     if (!callObject) return;
@@ -789,8 +901,12 @@ function CustomDailyCallInner({
     }
   }
 
-  const firstParticipant = participantIds[0];
-  const secondParticipant = participantIds[1];
+  const sessionForSeat = (seat) =>
+    participantIds.find((id) => speakerBySessionId[id] === seat);
+  const firstParticipant = sessionForSeat("speakerA");
+  const secondParticipant = sessionForSeat("speakerB");
+  const labelA = sideLabel(sides?.speakerA) || "Speaker A";
+  const labelB = sideLabel(sides?.speakerB) || "Speaker B";
 
   return (
     <div className="overflow-hidden rounded-2xl border bg-neutral-950 text-white shadow-xl">
@@ -846,8 +962,22 @@ function CustomDailyCallInner({
         </div>
       ) : null}
 
+      {rounds && joined && !showResultGraphic ? (
+        <FloorPanel
+          floor={floor}
+          sides={sides}
+          mySeat={mySeat}
+          names={{ speakerA: speakerAName, speakerB: speakerBName }}
+          bothPresent={bothPresent}
+          passing={passing}
+          onPass={() => onPassFloor?.(turn)}
+        />
+      ) : null}
+
       {showResultGraphic ? (
         <ResultGraphic
+          labelA={labelA}
+          labelB={labelB}
           finalScore={finalScore}
           speakerAName={speakerAName}
           speakerBName={speakerBName}
@@ -876,20 +1006,24 @@ function CustomDailyCallInner({
             <ParticipantTile
               sessionId={firstParticipant}
               fallbackName={speakerAName}
-              label="Speaker A"
+              preferFallbackName={rounds}
+              active={floorStatus === "speaking" && floor.seat === "speakerA"}
+              label={labelA}
             />
           ) : (
-            <EmptyTile label="Speaker A" />
+            <EmptyTile label={labelA} />
           )}
 
           {secondParticipant ? (
             <ParticipantTile
               sessionId={secondParticipant}
               fallbackName={speakerBName}
-              label="Speaker B"
+              preferFallbackName={rounds}
+              active={floorStatus === "speaking" && floor.seat === "speakerB"}
+              label={labelB}
             />
           ) : (
-            <EmptyTile label="Speaker B" />
+            <EmptyTile label={labelB} />
           )}
         </div>
       )}
@@ -901,6 +1035,9 @@ function CustomDailyCallInner({
   isOwner={isOwner}
   endingDebate={endingDebate}
   onEndDebate={onEndDebate}
+  rounds={rounds}
+  micOn={micOn}
+  setMicOn={setMicOn}
 />
     </div>
   );

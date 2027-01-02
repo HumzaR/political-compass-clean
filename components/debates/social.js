@@ -1,6 +1,7 @@
 import { Radio } from "lucide-react";
 
 import { auth } from "@/lib/firebase";
+import { sideLabel } from "@/lib/debates/rounds";
 
 export async function getAuthHeaders() {
   const user = auth.currentUser;
@@ -28,6 +29,12 @@ export function getViewerId() {
 export function speakerName(debate, seat) {
   const fallback = seat === "speakerA" ? "Debater A" : "Debater B";
   return debate?.[seat]?.displayName || fallback;
+}
+
+// "Sam (For)" in debates with sides, plain "Sam" otherwise.
+export function speakerNameWithSide(debate, seat) {
+  const side = sideLabel(debate?.sides?.[seat]);
+  return side ? `${speakerName(debate, seat)} (${side})` : speakerName(debate, seat);
 }
 
 export function getModeLabel(mode) {

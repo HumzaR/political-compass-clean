@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
+import { sideLabel } from "@/lib/debates/rounds";
 import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { ArrowRight, Gavel, LogIn, ShieldCheck, Sparkles, Users } from "lucide-react";
@@ -43,6 +44,7 @@ export default function DebateJoinPage() {
   const [user, setUser] = useState(undefined);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -51,6 +53,23 @@ export default function DebateJoinPage() {
 
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (!user || !debateId) return;
+    let cancelled = false;
+
+    (async () => {
+      const res = await fetch(`/api/debates/${debateId}/join`, {
+        headers: await getAuthHeaders(),
+      });
+      const body = res.ok ? await res.json() : null;
+      if (!cancelled) setPreview(body);
+    })().catch(() => {}); // Joining still works without the preview.
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, debateId]);
 
   async function joinDebate() {
     try {
@@ -138,6 +157,18 @@ export default function DebateJoinPage() {
               You have been invited to take the second seat in this debate.
               Once you join, the host will be able to start the session.
             </p>
+
+            {preview?.title ? (
+              <div className="mt-5 rounded-xl border border-hairline bg-surface-2 p-4">
+                <div className="text-sm font-medium text-muted-foreground">Motion</div>
+                <div className="font-display text-xl font-bold">{preview.title}</div>
+                {preview.side ? (
+                  <p className="mt-2 text-sm font-semibold">
+                    You will argue {sideLabel(preview.side)} this motion.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             {error ? (
               <div className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">

@@ -41,6 +41,7 @@ export default async function handler(req, res) {
         participantCount: debate.participants?.length || 0,
         isOwner,
         isParticipant,
+        serverNowMs: Date.now(),
       },
     });
   } catch (error) {
