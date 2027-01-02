@@ -166,20 +166,35 @@ paths:
       responses:
         '202': { description: Accepted }
 
-  /api/debates/{debateId}/score/final:
+  /api/debates/{debateId}/mind:
     post:
-      summary: Compute/publish final score
-      description: Owner-protected endpoint.
+      summary: Answer "was your mind changed?" after the debate
+      description: Either debater, once. Body is { changed - boolean }. Never returns what the other debater answered.
       parameters:
         - in: path
           name: debateId
           required: true
           schema: { type: string, format: uuid }
       responses:
-        '200': { description: Final score computed }
-        '400': { description: Invalid confidence factor or missing round scores }
+        '200': { description: Who has replied, and when time runs out }
         '401': { description: Unauthorized }
-        '403': { description: Forbidden (not debate owner) }
+        '403': { description: Forbidden (not one of the two debaters) }
+        '409': { description: Debate has not ended }
+
+  /api/debates/{debateId}/score/final:
+    post:
+      summary: Work out the result, or return it if already decided
+      description: Either debater. A changed mind decides it; otherwise the AI judge does.
+      parameters:
+        - in: path
+          name: debateId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: The result }
+        '202': { description: Not ready, ask again after retryAfterSeconds }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden (not one of the two debaters) }
         '409': { description: Invalid state transition }
 
   /api/debates/{debateId}/scorecard:

@@ -5,6 +5,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { ArrowLeft, Eye, Gavel, Link2, Trophy, Users } from "lucide-react";
 
 import { auth } from "@/lib/firebase";
+import { wasDecidedByMindChange } from "@/lib/debates/mindCheck";
 import {
   Label,
   StatusChip,
@@ -20,6 +21,8 @@ import {
 
 const POLL_MS = 5000;
 const HEARTBEAT_MS = 15000;
+// After the end, keep checking this long for the result.
+const RESULT_WAIT_MS = 10 * 60 * 1000;
 
 function Transcript({ debate, segments }) {
   const endRef = useRef(null);
@@ -177,7 +180,7 @@ function AudiencePanel({ data, user, voting, onVote }) {
           <div className="rounded-xl bg-surface-2 p-3">
             <div className="flex items-center gap-1.5">
               <Gavel className="h-3.5 w-3.5 text-primary" />
-              <Label>AI judge</Label>
+              <Label>{wasDecidedByMindChange(debate.finalScore) ? "Mind changed" : "AI judge"}</Label>
             </div>
             <div className="mt-1 font-display text-sm font-bold">{aiVerdictLabel(debate) || "Not scored yet"}</div>
           </div>
@@ -199,6 +202,7 @@ function AudiencePanel({ data, user, voting, onVote }) {
 function ResultPanel({ debate, ratingChange }) {
   const finalScore = debate.finalScore;
   if (!finalScore) return null;
+  const mindChanged = wasDecidedByMindChange(finalScore);
   const scoreFor = (seat) => finalScore.leaderboard?.find((e) => e.speakerId === seat)?.score;
   const delta = (seat) => {
     const change = ratingChange?.[seat];
@@ -210,13 +214,17 @@ function ResultPanel({ debate, ratingChange }) {
     <section className="surface-card rounded-2xl p-4">
       <div className="flex items-center gap-2">
         <Trophy className="h-4 w-4 text-primary" />
-        <h2 className="font-display text-lg font-bold">AI judge scores</h2>
+        <h2 className="font-display text-lg font-bold">{mindChanged ? "Mind changed" : "AI judge scores"}</h2>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         {["speakerA", "speakerB"].map((seat) => (
           <div key={seat} className={`rounded-xl p-3 ${finalScore.winnerSpeakerId === seat ? "bg-primary/10" : "bg-surface-2"}`}>
             <div className="truncate text-xs font-semibold text-muted-foreground">{speakerName(debate, seat)}</div>
-            <div className="font-display text-2xl font-bold">{Math.round(Number(scoreFor(seat) || 0))}</div>
+            <div className="font-display text-2xl font-bold">
+              {mindChanged
+                ? finalScore.winnerSpeakerId === seat ? "Winner" : "Convinced"
+                : Math.round(Number(scoreFor(seat) || 0))}
+            </div>
             {delta(seat) ? <div className="text-[11px] font-medium text-muted-foreground">Rating {delta(seat)}</div> : null}
           </div>
         ))}
@@ -258,12 +266,16 @@ export default function WatchDebatePage() {
   }, [user, debateId, load]);
 
   const status = data?.debate?.status;
+  const awaitingResult =
+    status === "ended" &&
+    !data.debate.finalScore &&
+    Date.now() - Date.parse(data.debate.endedAt || "") < RESULT_WAIT_MS;
 
   useEffect(() => {
-    if (!debateId || status === "ended") return;
+    if (!debateId || (status === "ended" && !awaitingResult)) return;
     const id = setInterval(load, POLL_MS);
     return () => clearInterval(id);
-  }, [debateId, status, load]);
+  }, [debateId, status, awaitingResult, load]);
 
   useEffect(() => {
     if (!debateId || status !== "live") return;
